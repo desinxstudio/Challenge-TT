@@ -18,6 +18,7 @@ button{font:800 28px 'Barlow Condensed';padding:12px 30px;border:0;background:#f
 h1{text-transform:uppercase;border-left:10px solid #e10600;padding-left:18px}
 .row{display:flex;gap:10px;flex-wrap:wrap}[data-b]{background:#fff;clip-path:polygon(8% 0,100% 0,92% 100%,0 100%);padding:16px 34px}
 #go{background:#e10600;color:#fff}label{display:grid;grid-template-columns:150px 220px;align-items:center}input{accent-color:#e10600;touch-action:pan-x}[hidden]{display:none}
+#dash{position:fixed;right:8px;bottom:8px;width:min(360px,44vw);pointer-events:none}#spd,#rev,#adr{display:none!important}@media(pointer:coarse){#dash{bottom:auto;top:250px;width:220px}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script></head><body>
 <div class="p" id="time"></div><div class="p" id="info"></div><div class="p" id="flash"></div>
