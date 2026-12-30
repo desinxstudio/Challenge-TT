@@ -360,7 +360,7 @@ export class Renderer {
     setCoat(this.car.params,s)
     this.car.updateAero?.(s)
     this.car.updateMatrixWorld()
-    if(!this.bikeLoad)this.bikeLoad=loadBike(this.scene).then(b=>{this.bike=b;this.force=true}).catch(e=>console.error('TT bike',e))
+    if(!this.bikeLoad)this.bikeLoad=loadBike().then(b=>{globalThis.ttReady=1;this.bike=b;this.force=true}).catch(e=>console.error('TT bike',e))
     const buddy=this.reflector
     buddy.position.copy(this.car.position)
     buddy.quaternion.copy(this.car.quaternion)
@@ -676,6 +676,7 @@ export class Renderer {
       if(cover)cover.visible=false
     }
     this.optics.finish(this.r)
+    this.bike?.draw(this.r,this.camera)
     this.frame++
   }
 }

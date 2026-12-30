@@ -284,7 +284,7 @@ function bikeLean(s,input,h,yaw0,ds){
   if(s.wrecked){s.lean=0;return}
   const v=Math.max(0,s.vel),turn=Math.max(-1,Math.min(1,+input.turn||0)),k=roadCurve(s.d)
   const assist=Math.atan(v*v*k/9.81)*.7-(turn?0:yaw0*1.6+s.l*.025)
-  const target=Math.max(-.98,Math.min(.98,turn*.82+assist)),rate=2.9/(1+v/95)*h
+  const target=Math.max(-.98,Math.min(.98,turn*.82*(globalThis.ttLean||1)+assist)),rate=2.9/(1+v/95)*h
   s.lean=(s.lean||0)+Math.max(-rate,Math.min(rate,target-(s.lean||0)))
   s.rot=Math.max(-1.1,Math.min(1.1,9.81*Math.tan(s.lean)/Math.max(v,7)))*Math.min(1,v/4)
   s.sideVel=0

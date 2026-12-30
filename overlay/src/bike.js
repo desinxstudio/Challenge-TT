@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {asset} from './asset.js';
-import {makeCockpit,dash,drawDash} from './tt-dash.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {makeGear,makeCockpit,dash,drawDash} from './tt-dash.js';
 const V=(x,y,z)=>new THREE.Vector3(x,y,z),clamp=THREE.MathUtils.clamp;
 let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 function tex(base,vary,n,rx=1,ry=1,draw){const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
@@ -13,7 +14,8 @@ const mat=(o)=>new THREE.MeshStandardMaterial({roughness:.9,side:THREE.DoubleSid
 
 
 function gloss(root){root.traverse(o=>{if(!o.isMesh)return;const s=o.material;o.material=new THREE.MeshPhysicalMaterial({map:s.map,color:s.color,metalness:.35,roughness:.25,clearcoat:1,side:2})})}
-export async function loadBike(scene){
+export async function loadBike(){
+const scene=new THREE.Scene();let env;
 const GL=new GLTFLoader(),load=n=>GL.loadAsync(asset(`./tt/${n}.glb`));
 const [bikeG,riderA,bike2G,wheelG]=await Promise.all(['Motor_Bike','Rider','Bike_2','Wheel'].map(load));
 const centred=(g,floor)=>{const inner=g.scene,b=new THREE.Box3().setFromObject(inner),c=b.getCenter(V(0,0,0));if(floor)c.y=b.min.y;inner.position.sub(c);g.scene=new THREE.Group().add(inner);g.scene.updateMatrixWorld(true)};
@@ -44,16 +46,21 @@ g.updateMatrixWorld(true);aim('neck','head_end',g.worldToLocal(wp(bn('neck'))).a
 pose(0,0);g.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=!ghost;if(ghost){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.28;o.material.depthWrite=false}});
 g.rotation.order='YXZ';g.userData={wheels,pose,head:bn('neck')};scene.add(g);return g}
 
-const root=makeBike(BIKES[0],riderA,false),pit=makeCockpit();scene.add(pit.group);
+const root=makeBike(BIKES[0],riderA,false),pit=makeCockpit(),gear_=makeGear(scene);scene.add(pit.group);
 const sun=new THREE.DirectionalLight(0xffe2bd,2.6);sun.position.set(-40,30,30);scene.add(sun,new THREE.HemisphereLight(0xc4d8ee,0x3a4430,1.3));
 dash.style.cssText='position:fixed;right:8px;bottom:8px;width:min(320px,40vw);pointer-events:none;z-index:5';document.body.append(dash);
 let lean=0,last=0,spin=0,odo=0;
-return{sync(car,s,pov,driving){const now=performance.now(),dt=Math.min(.05,(now-last)/1000)||0;last=now;
+return{draw(r,cam){
+if(!env){env=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture;scene.environment=env;scene.environmentIntensity=.7}
+const tm=r.toneMapping,ex=r.toneMappingExposure,ac=r.autoClear,size=r.getSize(new THREE.Vector2());r.setRenderTarget(null);r.setViewport(0,0,size.x,size.y);r.setScissorTest(false);
+r.autoClear=false;r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1;r.clearDepth();r.render(scene,cam);r.toneMapping=tm;r.toneMappingExposure=ex;r.autoClear=ac},
+sync(car,s,pov,driving){const now=performance.now(),dt=Math.min(.05,(now-last)/1000)||0;last=now;
 const v=Math.abs(s.vel??0),steer=s.steer||0;lean=s.lean||0;spin+=v*dt/.31;odo+=v*dt;
 root.position.copy(car.position);root.quaternion.copy(car.quaternion);root.rotateZ(-lean);root.visible=!pov;root.userData.wheels.forEach(w=>w.rotation.x=-spin);
-if(!pov)root.userData.pose(clamp(lean*1.3,-1,1),.3+Math.min(.6,v/90));
+if(!pov)root.userData.pose(clamp(lean*1.3,-1,1),.65+Math.min(.35,v/90));
+gear_(riderA.scene,root,!pov);
 pit.group.visible=pov;pit.group.position.copy(root.position);pit.group.quaternion.copy(root.quaternion);pit.steer(steer*.15);
-dash.style.display=pov?'':'none';const gear=1+[11,18,25,31,36].filter(x=>v>x*1.6).length;
+dash.style.display='';const gear=1+[11,18,25,31,36].filter(x=>v>x*1.6).length;
 const rpm=v<1?1800+(s.throttle||0)*5000:4500+((v*2.237)%36)/36*8000;engine(rpm,s.throttle||0,v);
  drawDash({rpm,mph:v*2.237,gear,odo:odo/1609,time:new Date().toTimeString().slice(0,5)})}}}
 

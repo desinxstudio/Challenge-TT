@@ -37,4 +37,18 @@
     </div>
   </div>
   <script type="module" src="./src/boot.js"></script>
+<style>.instruments{display:none!important}
+#tt{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:center;gap:22px;padding:6vw;color:#fff;font:600 20px 'Barlow Condensed',sans-serif;background:radial-gradient(ellipse at 80% 70%,#5a0b0b,#06080c 65%);overflow:auto}
+#tt h1{margin:0;font:italic 800 clamp(72px,13vw,190px)/.82 'Barlow Condensed',sans-serif;text-transform:uppercase}#tt h1 b{display:block;color:#e10600}#tt p{margin:0;max-width:44ch}
+#tt button{align-self:flex-start;font:italic 800 34px 'Barlow Condensed',sans-serif;background:#e10600;color:#fff;border:0;padding:14px 64px;cursor:pointer;clip-path:polygon(8% 0,100% 0,92% 100%,0 100%)}
+#tt label{display:flex;gap:16px;align-items:center}#tt[hidden]{display:none}</style>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,800&display=swap" rel="stylesheet">
+<div id="tt"><h1>Challenge<b>TT</b></h1><p>Closed public roads, stone walls and no run-off. Tuck in and pin it.</p>
+<label>Lean sensitivity <input id="ttLean" type="range" min=".6" max="1.6" step=".1"></label>
+<button id="ttRide" disabled>Loading…</button><p>W throttle · S brake · A D lean · C camera · Esc pause · H home</p></div>
+<script>{const h=document.getElementById('tt'),b=document.getElementById('ttRide'),l=document.getElementById('ttLean');
+let saved=1;try{saved=+localStorage.getItem('ttLean')||1}catch{}l.value=globalThis.ttLean=saved;l.oninput=()=>{globalThis.ttLean=+l.value;try{localStorage.setItem('ttLean',l.value)}catch{}};
+for(const t of['keydown','keyup'])addEventListener(t,e=>{if(!h.hidden)e.stopImmediatePropagation();else if(e.code==='KeyH'&&t==='keydown'){h.hidden=false;dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',key:'Escape'}))}},true);
+b.onclick=()=>{h.hidden=true;b.textContent='Resume ride';b.blur()};
+const wait=setInterval(()=>{if(globalThis.ttReady){clearInterval(wait);b.disabled=false;b.textContent='Ride'}},200)}</script>
 </body></html>
