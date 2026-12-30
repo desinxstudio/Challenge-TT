@@ -13,12 +13,23 @@ h1{font:italic 800 clamp(64px,11vw,150px)/.85 'Barlow Condensed'}#menu p{max-wid
 button{font:800 28px 'Barlow Condensed';padding:12px 30px;border:0;background:#ffd23f;color:#111;cursor:pointer;align-self:flex-start}
 .t{position:fixed;bottom:20px;width:74px;height:74px;border-radius:50%;background:#fff3;display:none;align-items:center;justify-content:center}
 @media(pointer:coarse){.t{display:flex}#spd{bottom:110px}#rev{display:none}}
+#adr{position:fixed;right:20px;bottom:142px;width:220px;height:6px;background:#0007}#adr i{display:block;height:100%;background:#ff3b2f}
+#menu{justify-content:safe center;overflow:auto;touch-action:pan-y;gap:14px;background:linear-gradient(100deg,#05090df2 38%,#05090d33)}#menu p{margin:0}
+h1{text-transform:uppercase;border-left:10px solid #e10600;padding-left:18px}
+.row{display:flex;gap:10px;flex-wrap:wrap}[data-b]{background:#fff;clip-path:polygon(8% 0,100% 0,92% 100%,0 100%);padding:16px 34px}
+#go{background:#e10600;color:#fff}label{display:grid;grid-template-columns:150px 220px;align-items:center}input{accent-color:#e10600;touch-action:pan-x}[hidden]{display:none}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script></head><body>
-<div class="p" id="time"></div><div class="p" id="info"></div><div class="p" id="note"></div><div class="p" id="flash"></div>
-<div class="p" id="spd"></div><canvas id="map" width="200" height="200" class="p" style="right:12px;top:90px;width:150px"></canvas><div id="rev"><i></i></div>
+<div class="p" id="time"></div><div class="p" id="info"></div><div class="p" id="flash"></div>
+<div class="p" id="spd"></div><canvas id="map" width="200" height="200" class="p" style="right:12px;top:90px;width:150px"></canvas><div id="adr"><i></i></div><div id="rev"><i></i></div>
 <div class="t" data-k="ArrowLeft" style="left:16px">◀</div><div class="t" data-k="ArrowRight" style="left:104px">▶</div>
 <div class="t" data-k="ArrowDown" style="right:104px">Brake</div><div class="t" data-k="ArrowUp" style="right:16px">Gas</div>
-<div id="menu"><h1>Challenge<br>TT</h1><p>One lap of the island. Closed roads. Pick your bike.</p>
-<p>↑ throttle, ↓ brake, ← → lean, Shift tuck in, C camera (chase, close, rider POV), R restart, A rider assist</p><p><button data-b="0">Superbike 1000</button> <button data-b="1">Supersport 600</button></p><button id="go">Loading island…</button></div>
+<div class="t" data-k="Space" style="right:16px;bottom:200px">Boost</div>
+<div id="menu"><h1>Challenge<br>TT</h1><p>One lap of the island. Closed roads. Hold nothing back.</p>
+<div class="row"><button data-b="0">Superbike 1000</button><button data-b="1">Supersport 600</button></div>
+<div><label>Lean sensitivity<input type="range" data-o="sens" min=".5" max="2" step=".1"></label>
+<label>Camera shake<input type="range" data-o="shake" min="0" max="2" step=".1"></label>
+<label>Field of view<input type="range" data-o="fov" min="60" max="85" step="1"></label></div>
+<div class="row"><button id="go">Loading island…</button><button id="resume" hidden>Resume</button></div>
+<p>↑ throttle, ↓ brake, ← → lean, Shift tuck, Space boost and wheelie, C camera, R restart, A rider assist, Esc menu</p></div>
 <script type="module" src="game.js"></script></body></html>
