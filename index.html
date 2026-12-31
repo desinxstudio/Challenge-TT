@@ -2,23 +2,48 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,700;1,800&display=swap" rel="stylesheet">
 <style>
-*{margin:0;box-sizing:border-box;user-select:none;touch-action:none}body{overflow:hidden;background:#111a20;color:#fff;font:500 20px 'Barlow Condensed',sans-serif}
-canvas{display:block}.p{position:fixed;text-shadow:0 1px 4px #000}
-#time{top:12px;left:16px;font-size:56px;font-weight:800;font-style:italic;font-variant-numeric:tabular-nums}
-#info{top:80px;left:18px;white-space:pre-line}#spd{right:20px;bottom:16px;text-align:right;font-size:84px;font-weight:800;font-style:italic;line-height:.9}#spd small{display:block;font-size:22px}
-#note{top:14px;right:18px;font-size:28px;text-align:right}#flash{top:24%;width:100%;text-align:center;font-size:64px;font-weight:800}
-#rev{position:fixed;right:20px;bottom:128px;width:220px;height:8px;background:#0007}#rev i{display:block;height:100%;background:#ffd23f}
-#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;padding:6vw;background:linear-gradient(90deg,#0b1a26ee 35%,#0b1a2600)}
-h1{font:italic 800 clamp(64px,11vw,150px)/.85 'Barlow Condensed'}#menu p{max-width:34ch;margin:18px 0}
-button{font:800 28px 'Barlow Condensed';padding:12px 30px;border:0;background:#ffd23f;color:#111;cursor:pointer;align-self:flex-start}
-.t{position:fixed;bottom:20px;width:74px;height:74px;border-radius:50%;background:#fff3;display:none;align-items:center;justify-content:center}
-@media(pointer:coarse){.t{display:flex}#spd{bottom:110px}#rev{display:none}}
+*{margin:0;box-sizing:border-box;user-select:none}body{overflow:hidden;background:#111a20;color:#fff;font:500 19px 'Barlow Condensed',sans-serif}
+canvas{display:block}
+#menu{position:fixed;inset:0;overflow:auto;padding:3vw 4vw;background:linear-gradient(90deg,#0b1a26f2 0,#0b1a26e8 60%,#0b1a2699);z-index:5}
+h1{font:italic 800 clamp(48px,7vw,92px)/.9 'Barlow Condensed'}h2{font:800 22px 'Barlow Condensed';color:#ffd23f;margin:14px 0 6px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,340px));gap:0 36px}
+label{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:5px 0}
+select,input{font:500 18px 'Barlow Condensed';background:#1c2b38;color:#fff;border:1px solid #47606f;padding:3px 8px;min-width:170px}input[type=color]{height:32px;padding:0 2px}
+button{font:800 26px 'Barlow Condensed';padding:10px 28px;border:0;background:#ffd23f;color:#111;cursor:pointer;margin:16px 10px 8px 0}button.alt{background:#35505f;color:#fff}button:disabled{opacity:.4}
+#specs,#result{white-space:pre-line;color:#cfd8df}#result{font-size:22px;color:#fff;margin-top:10px}p.small{color:#9fb0bc;max-width:90ch;font-size:17px}
+.t{position:fixed;bottom:20px;width:74px;height:74px;border-radius:50%;background:#fff3;display:none;align-items:center;justify-content:center;touch-action:none}
+@media(pointer:coarse){.t{display:flex}}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script></head><body>
-<div class="p" id="time"></div><div class="p" id="info"></div><div class="p" id="note"></div><div class="p" id="flash"></div>
-<div class="p" id="spd"></div><canvas id="map" width="200" height="200" class="p" style="right:12px;top:90px;width:150px"></canvas><div id="rev"><i></i></div>
 <div class="t" data-k="ArrowLeft" style="left:16px">◀</div><div class="t" data-k="ArrowRight" style="left:104px">▶</div>
 <div class="t" data-k="ArrowDown" style="right:104px">Brake</div><div class="t" data-k="ArrowUp" style="right:16px">Gas</div>
-<div id="menu"><h1>Isle of<br>Man TT</h1><p>One lap of the island. One lap of the Mountain Course against five riders. Pick your bike.</p>
-<p>↑ throttle, ↓ brake, ← → lean, Shift tuck in, C camera (chase, close, rider POV), R restart, A rider assist, N night, T rain<br>Controller: stick lean, RT gas, LT brake, A tuck, Y camera, Start restart, X night, B rain</p><p><button data-b="0">Superbike 1000</button> <button data-b="1">Supersport 600</button></p><button id="go">Loading course…</button></div>
-<script type="module" src="game.js"></script></body></html>
+<div class="t" data-k="Escape" style="left:16px;top:90px;bottom:auto;width:48px;height:48px">☰</div>
+<div id="menu"><h1>CHALLENGE TT</h1><p>The Snaefell Mountain Course, 60.7 km, riders away one at a time.</p>
+<div id="result"></div>
+<div class="cols">
+<div><h2>SESSION</h2>
+<label>Mode<select id="mode"><option value="practice">Practice / course learning</option><option value="qualifying">Qualifying</option><option value="race">Race day</option><option value="trial">Time trial (ghost)</option><option value="career">Career</option></select></label>
+<label>Event<select id="event"></select></label>
+<label>Distance<select id="laps"><option value="1">1 lap</option><option value="2">2 laps</option><option value="official">Official race distance</option></select></label>
+<label>Start from (practice)<select id="start"></select></label>
+<label>Rival pace<select id="pace"><option value="0.8">Learner</option><option value="0.9">Club racer</option><option value="1">TT front runner</option></select></label>
+<label>Your number<input id="number" type="number" min="1" max="20" value="6"></label>
+<label>Weather<select id="weather"></select></label></div>
+<div><h2>GARAGE</h2>
+<label>Suspension<select id="suspension"><option value="soft">Soft</option><option value="standard" selected>Standard</option><option value="stiff">Stiff</option></select></label>
+<label>Gearing<select id="gearing"><option value="short">Short</option><option value="standard" selected>Standard</option><option value="long">Long</option></select></label>
+<label>Tyres<select id="tyre"></select></label>
+<label>Traction control<select id="tc"><option value="0">Off</option><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+<label>ABS<select id="abs"><option value="1">On</option><option value="0">Off</option></select></label>
+<label>Brake power<select id="brakeForce"><option value="0.85">Progressive</option><option value="1" selected>Standard</option><option value="1.15">Sharp</option></select></label>
+<label>Brake balance (front)<select id="brakeBias"><option value="0.62">62%</option><option value="0.72" selected>72%</option><option value="0.82">82%</option></select></label>
+<label>Livery<input id="paint" type="color" value="#ffffff"></label><label>Helmet<input id="helmet" type="color" value="#1746c9"></label></div>
+<div><h2>RIDING</h2>
+<label>Steering aid<select id="assist"><option value="1">On: arrows move your line</option><option value="0">Off: arrows lean the bike</option></select></label>
+<label>Gearbox<select id="manual"><option value="0">Automatic</option><option value="1">Manual (Z / X)</option></select></label>
+<h2>BIKE DATA (game values)</h2><div id="specs"></div></div></div>
+<button id="go" disabled>Loading course…</button><button id="resume" class="alt" hidden>Resume</button><button id="replay" class="alt" hidden>Watch replay</button>
+<p class="small">↑ throttle · ↓ brakes · Space rear brake · ← → steer · Shift tuck · Z/X gears · C camera · G braking guide · H display · R back on the road · V replay · M sound · Esc menu<br>
+Controller: stick steer, RT throttle, LT brake, A tuck, B rear brake, LB/RB gears, Y camera, Start menu.<br>
+Riders and rivals are fictional. Road heights and widths are estimates; buildings are representative. Road line © OpenStreetMap contributors (ODbL).</p></div>
+<script type="module" src="src/game.js"></script></body></html>
