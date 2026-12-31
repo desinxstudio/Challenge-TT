@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from '../vendor/HDRLoader.js';
 import { Sky } from '../vendor/Sky.js';
+import { clouds } from './gfx.js';
 import { buildTrack, clamp, wrapAngle } from './track.js';
 import { createBike, stepBike } from './physics.js';
 import { CLASSES, EVENTS, TYRES, WEATHER } from './bikes.js';
@@ -14,22 +15,23 @@ import { createHud, fmt } from './hud.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('ctt.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('ctt.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } } };
 const CAREER = ['sportbike', 'supersport', 'superstock', 'superbike', 'senior'];
-const CAMERAS = ['chase', 'close chase', 'helmet', 'cockpit'];
+const CAMERAS = ['chase', 'close chase', 'helmet', 'cockpit', 'Wide chase', 'Front', 'Side'];
 
 // ---------------------------------------------------------------- renderer
 const R = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.setSize(innerWidth, innerHeight);
 R.shadowMap.enabled = true; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .55; document.body.prepend(R.domElement);
+R.shadowMap.type = THREE.PCFSoftShadowMap; const cloud = clouds();
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .15, 40000);
 addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); R.setSize(innerWidth, innerHeight); });
 const draw = createFx(R);
 const sunDir = V(-.6, .5, .5).normalize(), sky = new Sky(); sky.scale.setScalar(30000);
 for (const [k, v] of Object.entries({ turbidity: 4, rayleigh: 1.6, mieCoefficient: .004, mieDirectionalG: .8 })) sky.material.uniforms[k].value = v;
-sky.material.uniforms.sunPosition.value.copy(sunDir); scene.add(sky);
+sky.material.uniforms.sunPosition.value.copy(sunDir); scene.add(sky, cloud);
 scene.fog = new THREE.Fog(0xb9c4cc, 150, 3200);
 const hemi = new THREE.HemisphereLight(0xbcd4ee, 0x46552f, .8); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe7c4, 3.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, far: 400 }); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; scene.add(sun, sun.target);
+Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, far: 400 }); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; scene.add(sun, sun.target);
 new HDRLoader().load('./vendor/env.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = t; scene.environmentIntensity = .7; });
 
 const DROPS = 2200, rain = (() => {
@@ -81,7 +83,7 @@ function weatherLook(name, altitude) {
   const murk = name === 'clear' ? 0 : name === 'overcast' ? .6 : 1;
   sun.intensity = 3.6 - murk * 2.7; hemi.intensity = .8 + murk * .5; scene.environmentIntensity = .7 - murk * .2; R.toneMappingExposure = .55 - murk * .04;
   scene.fog.color.setHex(murk ? (wet > .8 ? 0x77838c : 0xa3adb4) : 0xb9c8d6);
-  sky.visible = !murk; scene.background = murk ? scene.fog.color : null;
+  sky.visible = cloud.visible = !murk; scene.background = murk ? scene.fog.color : null;
   world.roadMat.roughness = .86 - wet * .62; world.roadMat.metalness = wet * .35; world.roadMat.color.setScalar(1 - wet * .3);
   rain.visible = wet >= .5; rain.material.opacity = .2 + wet * .25;
 }
@@ -143,7 +145,7 @@ function input() {
 function act(code) {
   if (code === 'Escape') { if (replay) { replay = null; menu(true); } else if (S && !S.done) menu(!paused); return; }
   if (!S || paused && code !== 'KeyV') return;
-  if (code === 'KeyC') { camera = (camera + 1) % 4; flash('Camera: ' + CAMERAS[camera], '#fff', 1); }
+  if (code === 'KeyC') { camera = (camera + 1) % CAMERAS.length; flash('Camera: ' + CAMERAS[camera], '#fff', 1); }
   if (code === 'KeyH') hudMode = (hudMode + 1) % 3;
   if (code === 'KeyG') { if (S.practice) showGuide = !showGuide; else flash('Guide is for practice only', '#fff', 1); }
   if (code === 'KeyX') keys.shift = 1;
@@ -245,25 +247,26 @@ function cameraFor(b, visual, dt) {
   const slope = track.slopeAt(b.s), rh = track.headingAt(b.s), h = b.h + wrapAngle(rh - b.h) * .25, f = V(Math.sin(h), slope, -Math.cos(h)), g = visual.group;
   const shake = b.crash ? 0 : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00006 + b.susF * .25;
   g.updateMatrixWorld(true);
-  if (camera >= 2) {
+  if (camera === 2 || camera === 3) {
     cam.position.copy(g.localToWorld(camera === 2 ? V(S.hang * .1, 1.42 - S.tuck * .14, -.02 - S.tuck * .12) : V(0, 1.16, -.12)));
     look.copy(cam.position).addScaledVector(f, 20); look.y -= camera === 2 ? 1.8 : 2.2;
   } else {
     S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);
-    const back = (camera ? 2.6 : 3.9) + S.lag, up = camera ? 1.4 : 1.75;
+    const [back0, up, side, ahead] = { 0: [3.9, 1.75, 0, 12], 1: [2.6, 1.4, 0, 12], 4: [7, 2.8, 0, 14], 5: [-4.2, 1.2, 0, 0], 6: [.2, 1.1, 3.6, 0] }[camera], back = back0 + S.lag;
     cam.position.set(g.position.x, g.position.y, g.position.z).addScaledVector(f, -back); cam.position.y += up; cam.position.x -= Math.cos(h) * b.phi * .35; cam.position.z -= Math.sin(h) * b.phi * .35;
+    cam.position.x += Math.cos(h) * side; cam.position.z += Math.sin(h) * side;
     const n = track.near(cam.position.x, cam.position.z, 30); if (n) cam.position.y = Math.max(cam.position.y, track.Y[n.i] + .9);
-    look.copy(g.position).addScaledVector(f, 12); look.y += .7;
+    look.copy(g.position).addScaledVector(f, ahead); look.y += .7;
   }
   cam.position.y += shake;
-  cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? 0 : b.phi * (camera >= 2 ? .65 : .22)); cam.lookAt(look);
-  cam.fov = (camera >= 2 ? 82 : 66) + b.v * .2; cam.updateProjectionMatrix();
+  cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? 0 : b.phi * (camera === 2 || camera === 3 ? .65 : .22)); cam.lookAt(look);
+  cam.fov = (camera === 2 || camera === 3 ? 82 : 66) + b.v * .2; cam.updateProjectionMatrix();
   visual.rider.visible = visual.helmet.visible = camera !== 3; visual.helmet.visible = camera < 2;
 }
 function atmosphere(x, y, z, dt) {
   weatherLook(S.weather, y);
   sun.target.position.set(x, y, z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 150);
-  sky.position.set(x, 0, z);
+  sky.position.set(x, 0, z); cloud.position.set(x, 0, z);
   if (rain.visible) {
     const a = rain.geometry.attributes.position.array;
     for (let i = 1; i < a.length; i += 6) { let q = a[i] - 22 * dt; if (q < 0) q += 18; a[i] = q; a[i + 3] = q + .45; }
@@ -339,7 +342,7 @@ R.setAnimationLoop(now => {
   } else if (pad) input();
   const slide = b.crash ? Math.min(1.45, Math.abs(b.crash.phi ?? b.phi) + S.crashT * 2.5) * Math.sign(b.crash.phi || b.phi || 1) : b.phi;
   place(v, b.x, b.y - (b.susF + b.susR) * .3, b.z, b.h + (b.crash ? 0 : Math.sign(b.phi) * b.slip), slide, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .25, S.wheel);
-  v.pose(S.hang, S.tuck);
+  const ax = S.field.player.b?.ax || 0; v.pose(S.hang, Math.max(-.5, Math.min(1, S.tuck + ax * .05))); v.brake(ax < -2);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
   draw(scene, cam, b.v);
   if (!paused) drawHud();

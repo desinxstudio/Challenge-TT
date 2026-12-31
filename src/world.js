@@ -1,5 +1,6 @@
 // Streams the scenery around the camera: road, terrain, boundaries, buildings and landmarks.
 // Layout follows the real line; buildings and trackside objects are REPRESENTATIVE, not surveyed.
+import { weather } from './gfx.js';
 import * as THREE from 'three';
 
 const CHUNK = 200, TILE = 320, CELLS = 32, MILE = 1609.34;
@@ -54,8 +55,10 @@ export function createWorld(scene, track, origin) {
   asphalt.wrapS = asphalt.wrapT = THREE.RepeatWrapping;
   const grain = paint(256, 256, c => { for (let x = 0; x < 256; x += 2) for (let y = 0; y < 256; y += 2) { const q = rnd() * 255 | 0; c.fillStyle = `rgb(${q},${q},${q})`; c.fillRect(x, y, 2, 2); } });
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(5, 8); grain.colorSpace = THREE.NoColorSpace;
-  const roadMat = mat({ map: asphalt, bumpMap: grain, bumpScale: 1.4, roughness: .86 });
+  asphalt.anisotropy = 16;
+  const roadMat = mat({ map: asphalt, bumpMap: grain, bumpScale: 2.2, roughness: .86 }); weather(roadMat, true);
   const grassMat = mat({ map: image('grass.jpg'), color: 0xc8d8a0 }), terrainMat = mat({ map: image('grass.jpg'), vertexColors: true });
+  weather(grassMat); weather(terrainMat);
   const stoneMat = mat({ map: image('stone.jpg'), side: THREE.DoubleSide }), bankMat = mat({ map: image('grass.jpg'), color: 0x7f9a55, side: THREE.DoubleSide });
   const renderMat = mat({ map: image('plaster.jpg'), color: 0xffffff }), gardenMat = mat({ map: image('plaster.jpg'), color: 0xd9d4c8, side: THREE.DoubleSide }), slateMat = mat({ map: image('slate.jpg'), color: 0xa9adb6, side: THREE.DoubleSide });
   const windowMat = mat({ map: image('window.jpg'), roughness: .35 }), doorMat = mat({ map: image('door.jpg') });
