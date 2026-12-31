@@ -66,15 +66,19 @@ export function createHud(track) {
       if (v.split) text(v.split.text, w - 30, 136, 26, v.split.colour, 'right');
       if (v.title) text(v.title, 20, 34, 24, '#ffd23f', 'left');
       // where you are
-      box(w / 2 - 250, 14, 500, 62); text(v.corner.here.toUpperCase(), w / 2, 40, 28);
-      text(`next: ${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  about ${v.corner.speed} km/h` : ''}`, w / 2, 66, 19, '#cfd8df');
+      const cy = w < 1700 ? 108 : 0; h.save(); h.translate(0, cy); box(w / 2 - 250, 14, 500, 62); text(v.corner.here.toUpperCase(), w / 2, 40, 28);
+      text(`next: ${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  about ${v.corner.speed} km/h` : ''}`, w / 2, 66, 19, '#cfd8df'); h.restore();
       const low = matchMedia('(pointer:coarse)').matches ? ht - 105 / u : ht; // keep clear of touch buttons
       if (v.mode === 0) {
         (v.board || []).forEach((r, i) => { const y = 154 + i * 30; box(w - 260, y, 244, 27, r.me ? '#c25a00cc' : '#0b0f14a8'); text(r.pos, w - 244, y + 21, 20); text(r.name, w - 224, y + 21, 19, '#fff', 'left', 500); text(r.gap, w - 24, y + 21, 19, '#fff', 'right'); });
         course(18, 52, 150, 170, b, v.others);
         mini(112, low - 112, 92, b, v.others);
         lamp(`TC ${b.setup.tc}`, b.tcActive, b.setup.tc > 0, 220, low - 58); lamp('ABS', b.absActive, b.setup.abs, 278, low - 58); lamp('AIR', b.air > 0, false, 336, low - 58); lamp('AID', false, v.assist, 394, low - 58);
-        text(`tyre ${Math.round((1 - b.wear) * 100)}%   damage ${Math.round(b.damage * 100)}%   lean ${Math.round(Math.abs(b.phi) * 57.3)}°`, 220, low - 70, 20, '#fff', 'left');
+        const bar = (label, val, y) => { text(label, 232, y, 18, '#cfd8df', 'left'); box(292, y - 11, 120, 9, '#ffffff25'); box(292, y - 11, 120 * val, 9, val > .5 ? '#3ddc61' : val > .25 ? '#ffd23f' : '#ff3b30'); text(`${Math.round(val * 100)}%`, 448, y, 18, '#fff', 'right'); };
+        box(220, low - 136, 240, 70); bar('Tyre', 1 - b.wear, low - 114); bar('Bike', 1 - b.damage, low - 94); text(`lean ${Math.round(Math.abs(b.phi) * 57.3)}°`, 232, low - 74, 18, '#fff', 'left');
+        const me = (v.board || []).find(r => r.me), left = v.laps ? Math.max(0, v.laps * track.length - v.dist) : track.length - ((v.dist % track.length) + track.length) % track.length;
+        box(w - 590, 16, 240, 96); text(me ? `P${me.pos}` : 'Solo', w - 578, 66, 46, '#fff', 'left'); text(`${(left / 1000).toFixed(1)} km`, w - 362, 60, 34, '#ffd23f', 'right'); text(v.laps ? 'to finish' : 'left in lap', w - 362, 92, 18, '#cfd8df', 'right');
+        box(w - 510, low - 112, 170, 92); text(Math.round(b.v * 3.6), w - 356, low - 46, 76, '#fff', 'right'); text(`km/h   gear ${b.v < .5 ? 'N' : b.gear}`, w - 356, low - 28, 18, '#ffd23f', 'right');
         h.save(); h.translate(w - 195, low - 165); h.scale(.82, .82); dial(b); h.restore();
       } else { text(`${Math.round(b.v * 3.6)}`, w - 40, low - 40, 80, '#fff', 'right'); text(`gear ${b.gear}`, w - 40, low - 16, 22, '#fff', 'right'); }
     },

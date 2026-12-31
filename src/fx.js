@@ -1,0 +1,22 @@
+// Final pass: speed blur, soft bloom, colour grade, vignette.
+import * as THREE from 'three';
+export function createFx(R) {
+  const rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }), size = new THREE.Vector2();
+  const m = new THREE.ShaderMaterial({ uniforms: { map: { value: rt.texture }, speed: { value: 0 } }, depthTest: false,
+    vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: `uniform sampler2D map;uniform float speed;varying vec2 v;
+void main(){vec2 d=v-vec2(.5,.56);float k=speed*.07*smoothstep(.16,.6,length(d*vec2(1.3,1.)));
+vec3 c=vec3(0.),glow=vec3(0.);for(int i=0;i<10;i++)c+=texture2D(map,v-d*k*float(i)/9.).rgb;c/=10.;
+for(int i=0;i<12;i++){float a=float(i)*.5236;glow+=max(texture2D(map,v+vec2(cos(a),sin(a)*1.7)*.012).rgb-1.6,0.);}
+c+=glow*.05;float l=dot(c,vec3(.21,.72,.07));c=max(mix(vec3(l),c,1.12),0.);c*=1.-.45*dot(d,d);
+gl_FragColor=vec4(c,1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
+  const quad = new THREE.Scene(), cam = new THREE.Camera(); quad.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m));
+  return (scene, camera, v = 0) => {
+    R.getDrawingBufferSize(size); if (rt.width !== size.x || rt.height !== size.y) rt.setSize(size.x, size.y);
+    m.uniforms.speed.value = Math.min(1, Math.max(0, (v - 20) / 60));
+    R.setRenderTarget(rt); R.render(scene, camera); R.setRenderTarget(null); R.render(quad, cam);
+  };
+}

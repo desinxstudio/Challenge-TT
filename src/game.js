@@ -7,6 +7,7 @@ import { CLASSES, EVENTS, TYRES, WEATHER } from './bikes.js';
 import { Field, speedProfile, timingStations, PIT } from './race.js';
 import { createWorld } from './world.js';
 import { loadGarage } from './bike.js';
+import { createFx } from './fx.js';
 import { createAudio } from './audio.js';
 import { createHud, fmt } from './hud.js';
 
@@ -21,6 +22,7 @@ R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.setSize(innerWidth, innerHei
 R.shadowMap.enabled = true; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .55; document.body.prepend(R.domElement);
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .15, 40000);
 addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); R.setSize(innerWidth, innerHeight); });
+const draw = createFx(R);
 const sunDir = V(-.6, .5, .5).normalize(), sky = new Sky(); sky.scale.setScalar(30000);
 for (const [k, v] of Object.entries({ turbidity: 4, rayleigh: 1.6, mieCoefficient: .004, mieDirectionalG: .8 })) sky.material.uniforms[k].value = v;
 sky.material.uniforms.sunPosition.value.copy(sunDir); scene.add(sky);
@@ -247,8 +249,9 @@ function cameraFor(b, visual, dt) {
     cam.position.copy(g.localToWorld(camera === 2 ? V(S.hang * .1, 1.42 - S.tuck * .14, -.02 - S.tuck * .12) : V(0, 1.16, -.12)));
     look.copy(cam.position).addScaledVector(f, 20); look.y -= camera === 2 ? 1.8 : 2.2;
   } else {
-    const back = camera ? 2.7 : 4.6, up = camera ? 1.45 : 2.0;
-    cam.position.set(g.position.x, g.position.y, g.position.z).addScaledVector(f, -back); cam.position.y += up;
+    S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);
+    const back = (camera ? 2.6 : 3.9) + S.lag, up = camera ? 1.4 : 1.75;
+    cam.position.set(g.position.x, g.position.y, g.position.z).addScaledVector(f, -back); cam.position.y += up; cam.position.x -= Math.cos(h) * b.phi * .35; cam.position.z -= Math.sin(h) * b.phi * .35;
     const n = track.near(cam.position.x, cam.position.z, 30); if (n) cam.position.y = Math.max(cam.position.y, track.Y[n.i] + .9);
     look.copy(g.position).addScaledVector(f, 12); look.y += .7;
   }
@@ -319,9 +322,9 @@ R.setAnimationLoop(now => {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (!S) { // menu backdrop: a slow look down Glencrutchery Road
     const p = track.pos(20), q = track.pos(90); world.update(20, p.x, p.z); cam.position.set(p.x, p.y + 3, p.z); cam.lookAt(q.x, q.y + 1, q.z);
-    sun.target.position.set(p.x, p.y, p.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 150); rain.visible = false; R.render(scene, cam); return;
+    sun.target.position.set(p.x, p.y, p.z); sun.position.copy(sun.target.position).addScaledVector(sunDir, 150); rain.visible = false; draw(scene, cam); return;
   }
-  if (replay) { drawReplay(dt); R.render(scene, cam); return; }
+  if (replay) { drawReplay(dt); draw(scene, cam); return; }
   const b = S.bike, v = S.visual;
   if (!paused) {
     const inp = input(), n = Math.max(1, Math.ceil(dt * 120));
@@ -338,7 +341,7 @@ R.setAnimationLoop(now => {
   place(v, b.x, b.y - (b.susF + b.susR) * .3, b.z, b.h + (b.crash ? 0 : Math.sign(b.phi) * b.slip), slide, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .25, S.wheel);
   v.pose(S.hang, S.tuck);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
-  R.render(scene, cam);
+  draw(scene, cam, b.v);
   if (!paused) drawHud();
 });
 // handy for tuning from the console; advance() runs the simulation without drawing

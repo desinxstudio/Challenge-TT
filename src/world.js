@@ -52,24 +52,32 @@ export function createWorld(scene, track, origin) {
     g.fillStyle = '#ecebe2'; g.fillRect(14, 0, 8, 512); g.fillRect(490, 0, 8, 512); g.fillRect(252, 0, 7, 190);
   });
   asphalt.wrapS = asphalt.wrapT = THREE.RepeatWrapping;
-  const roadMat = mat({ map: asphalt, roughness: .86 });
+  const grain = paint(256, 256, c => { for (let x = 0; x < 256; x += 2) for (let y = 0; y < 256; y += 2) { const q = rnd() * 255 | 0; c.fillStyle = `rgb(${q},${q},${q})`; c.fillRect(x, y, 2, 2); } });
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(5, 8); grain.colorSpace = THREE.NoColorSpace;
+  const roadMat = mat({ map: asphalt, bumpMap: grain, bumpScale: 1.4, roughness: .86 });
   const grassMat = mat({ map: image('grass.jpg'), color: 0xc8d8a0 }), terrainMat = mat({ map: image('grass.jpg'), vertexColors: true });
   const stoneMat = mat({ map: image('stone.jpg'), side: THREE.DoubleSide }), bankMat = mat({ map: image('grass.jpg'), color: 0x7f9a55, side: THREE.DoubleSide });
   const renderMat = mat({ map: image('plaster.jpg'), color: 0xffffff }), gardenMat = mat({ map: image('plaster.jpg'), color: 0xd9d4c8, side: THREE.DoubleSide }), slateMat = mat({ map: image('slate.jpg'), color: 0xa9adb6, side: THREE.DoubleSide });
   const windowMat = mat({ map: image('window.jpg'), roughness: .35 }), doorMat = mat({ map: image('door.jpg') });
   const white = mat({ color: 0xffffff }), dark = mat({ color: 0x2b2d30 }), wood = mat({ color: 0x6b5238 }), rock = mat({ map: image('ashlar.jpg'), color: 0xb0aca2 });
-  const atlas = image('botany.webp');
+  const foliage = paint(256, 256, c => { for (let i = 0; i < 420; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 112; c.fillStyle = `hsl(${78 + rnd() * 40},${35 + rnd() * 25}%,${20 + rnd() * 28}%)`; c.beginPath(); c.ellipse(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 13, 6, rnd() * 3.14, 0, 6.3); c.fill(); } });
   const leaf = col => {
-    const a = new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), uv = a.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, (col + uv.getX(i)) / 4, uv.getY(i) * .25);
-    const b = a.clone().rotateY(Math.PI / 2), g = new THREE.BufferGeometry();
-    for (const n of ['position', 'normal', 'uv']) g.setAttribute(n, new THREE.Float32BufferAttribute([...a.attributes[n].array, ...b.attributes[n].array], a.attributes[n].itemSize));
-    g.setIndex([...a.index.array, ...[...b.index.array].map(i => i + 4)]);
-    const up = g.attributes.normal; for (let i = 0; i < up.count; i++) up.setXYZ(i, 0, 1, 0); // light foliage from the sky
-    return g;
+    const P = [], N = [], U = [], I = [], q = new THREE.PlaneGeometry(1, 1), v = new THREE.Vector3(), e = new THREE.Euler();
+    const wide = [.36, .28, .42][col];
+    for (let n = 0; n < 70; n++) {
+      const a = rnd() * 6.28, y = rnd() * 2 - 1, r = Math.sqrt(1 - y * y) * (.45 + rnd() * .55), c = [Math.cos(a) * r * wide, .64 + y * .34, Math.sin(a) * r * wide], size = .2 + rnd() * .1;
+      e.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      for (let i = 0; i < 4; i++) { v.fromBufferAttribute(q.attributes.position, i).multiplyScalar(size).applyEuler(e); P.push(v.x + c[0], v.y + c[1], v.z + c[2]); v.set(c[0], (c[1] - .5) * .8 + .25, c[2]).normalize(); N.push(v.x, v.y, v.z); U.push(q.attributes.uv.getX(i), q.attributes.uv.getY(i)); }
+      for (const i of q.index.array) I.push(n * 4 + i);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); return g;
   };
-  const leafMat = flat({ map: atlas, alphaTest: .4, side: THREE.DoubleSide, emissive: 0x333333, emissiveMap: atlas });
-  leafMat.onBeforeCompile = shader => { shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal *= faceDirection;'); };
+  const leafMat = flat({ map: foliage, alphaTest: .5, side: THREE.DoubleSide, emissive: 0x222222, emissiveMap: foliage });
+  leafMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal *= faceDirection;'); };
+  const trunk = new THREE.CylinderGeometry(.018, .04, .6, 6).translate(0, .3, 0), bark = mat({ color: 0x4d3d2e });
+  const tuft = (() => { const p = []; for (let i = 0; i < 14; i++) { const x = rnd() - .5, z = rnd() - .5; p.push(x - .03, 0, z, x + .03, 0, z, x + (rnd() - .5) * .25, .5 + rnd() * .5, z); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(p.map((_, i) => i % 3 === 1 ? 1 : 0), 3)); return g; })();
+  const join = (...list) => { const p = [], n = []; for (let g of list) { g = g.toNonIndexed(); p.push(...g.attributes.position.array); n.push(...g.attributes.normal.array); } const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); return o; };
+  const limb = (r, l, x, y) => new THREE.CapsuleGeometry(r, l, 3, 8).translate(x, y, 0);
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0);
   const prism = new THREE.BufferGeometry(); // pitched roof, ridge along z, 1x1x1
   {
@@ -82,7 +90,7 @@ export function createWorld(scene, track, origin) {
     wall: [unit, renderMat], stonebox: [unit, rock], roof: [prism, slateMat], window: [new THREE.PlaneGeometry(1, 1), windowMat], door: [new THREE.PlaneGeometry(1, 1), doorMat],
     chimney: [unit, mat({ color: 0x9a5444 })], post: [unit, wood], pole: [new THREE.CylinderGeometry(.11, .15, 1, 7).translate(0, .5, 0), wood],
     wire: [unit, dark], lamp: [new THREE.SphereGeometry(.22, 8, 6), mat({ color: 0xfff2cc, emissive: 0x665533 })], metal: [unit, mat({ color: 0x8d9298, metalness: .6, roughness: .4 })],
-    person: [new THREE.CapsuleGeometry(.23, .72, 3, 8).translate(0, .6, 0), white], head: [new THREE.SphereGeometry(.15, 8, 8), white],
+    person: [join(limb(.17, .36, 0, 1.02), limb(.055, .5, -.23, .98), limb(.055, .5, .23, .98)), white], legs: [join(limb(.08, .62, -.1, .39), limb(.08, .62, .1, .39)), dark], tuft: [tuft, flat({ color: 0x6f8c3c, side: THREE.DoubleSide })], trim: [unit, white], head: [new THREE.SphereGeometry(.15, 8, 8), white],
     bale: [new THREE.BoxGeometry(1.2, .9, .8).translate(0, .45, 0), white], rock: [new THREE.DodecahedronGeometry(1), rock],
     sheep: [new THREE.CapsuleGeometry(.3, .5, 3, 8).rotateX(Math.PI / 2).translate(0, .55, 0), white],
     tree0: [leaf(0), leafMat], tree1: [leaf(1), leafMat], tree2: [leaf(2), leafMat],
@@ -153,12 +161,13 @@ export function createWorld(scene, track, origin) {
       add('wall', p.x, y, p.z, ry, depth, h, w, colour);
       add('roof', p.x, y + h, p.z, ry, depth + .5, depth * .32, w + .15);
       const face = -side * (depth / 2 + .03), turn = ry + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      for (let floor = 0; floor < (h > 4.5 ? 2 : 1); floor++) for (const o of [-.28, .28]) { const [x, z] = local(face, o * w); add('window', x, y + 1.7 + floor * 2.5, z, turn, 1.15, 1.35, 1); }
+      for (let floor = 0; floor < (h > 4.5 ? 2 : 1); floor++) for (const o of [-.28, .28]) { const [x, z] = local(face, o * w); add('window', x, y + 1.7 + floor * 2.5, z, turn, 1.15, 1.35, 1); for (const [dy, th] of [[.94, .12], [1.62, .08], [2.38, .08]]) add('trim', x, y + dy + floor * 2.5, z, ry, .14, th, 1.35); }
+      add('trim', p.x, y + h - .08, p.z, ry, depth + .25, .12, w + .1, 0x333538);
       const [dx, dz] = local(face, 0); add('door', dx, y + 1.15, dz, turn, 1, 2.1, 1);
       const [cx, cz] = local(0, w * .38); add('chimney', cx, y + h + depth * .14, cz, ry, .9, depth * .32, .6);
       return true;
     };
-    const person = (x, y, z) => { add('person', x, y, z, 0, 1, .9 + rnd() * .2, 1, SHIRTS[rnd() * SHIRTS.length | 0]); add('head', x, y + 1.36, z, 0, 1, 1, 1, 0xc9997a); };
+    const person = (x, y, z) => { add('person', x, y, z, 0, 1, .9 + rnd() * .2, 1, SHIRTS[rnd() * SHIRTS.length | 0]); add('legs', x, y, z, rnd() * 6); add('head', x, y + 1.45, z, 0, 1, 1, 1, 0xc9997a); };
     for (let s = s0; s < s1; s += 10) {
       const i = Math.floor(s / track.ds) % track.N, type = track.type[i], crowd = crowdAt(s);
       for (const side of [-1, 1]) {
@@ -183,6 +192,7 @@ export function createWorld(scene, track, origin) {
         }
         if (crowd > 0 && rnd() < crowd + .2) for (let n = 0; n < 5; n++) { const p = track.pos(s + rnd() * 9, side * (e + 1 + rnd() * 1.6)); if (free(p.x, p.z, .6)) person(p.x, p.y + (type === 'mountain' ? -.2 : .1), p.z); }
       }
+      if (type !== 'town') for (const side of [-1, 1]) for (let n = 0; n < 14; n++) { const d = edge(i) + .05 - rnd() * Math.max(.1, track.V[i] - .2), p = track.pos(s + rnd() * 10, side * d), k = .12 + rnd() * .2; add('tuft', p.x, p.y - .06, p.z, rnd() * 6, k * 2, k, k * 2); }
       // bales on the outside of tight corners
       if (Math.abs(track.K[i]) > .012) { const side = -Math.sign(track.K[i]); for (let n = 0; n < 6; n++) { const q = s + n * 1.6, p = track.pos(q, side * (e_(i) - .25)); add('bale', p.x, p.y, p.z, -p.h, .5, 1, 1, n % 4 < 2 ? 0xd8322c : 0xf2f2f2); } }
       if (s % 40 === 0 && type !== 'mountain') {
@@ -257,7 +267,8 @@ export function createWorld(scene, track, origin) {
         D.position.set(x, y, z); D.rotation.set(0, ry, 0); D.scale.set(sx, sy, sz); D.updateMatrix(); m.setMatrixAt(n, D.matrix);
         m.setColorAt(n, C.setHex(colour ?? 0xffffff));
       });
-      m.castShadow = !kind.startsWith('tree') && kind !== 'wire'; m.receiveShadow = !kind.startsWith('tree');
+      m.castShadow = kind !== 'wire' && kind !== 'tuft'; m.receiveShadow = !kind.startsWith('tree');
+      if (kind.startsWith('tree')) { const t = new THREE.InstancedMesh(trunk, bark, list.length), M = new THREE.Matrix4(); list.forEach((_, n) => { m.getMatrixAt(n, M); t.setMatrixAt(n, M); }); t.castShadow = true; t.computeBoundingSphere(); group.add(t); }
       m.computeBoundingSphere(); group.add(m);
     }
     scene.add(group);

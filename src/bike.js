@@ -57,7 +57,7 @@ export async function loadGarage() {
     const B = MODELS[model], g = new THREE.Group(), body = B.g.scene.clone();
     body.rotation.y = B.turn; body.scale.setScalar(B.sc); body.position.y = B.lift; g.add(body);
     const paint = [];
-    body.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); paint.push(o.material); } });
+    body.traverse(o => { if (o.isMesh) { const m = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, o.material); m.defines = { STANDARD: '', PHYSICAL: '' }; Object.assign(m, { clearcoat: .8, clearcoatRoughness: .12, roughness: .35 }); o.material = m; paint.push(o.material); } });
     const wheels = B.hubs.map(([c, cy, r], h) => {
       const w = new THREE.Group(); w.position.set(0, cy * B.sc + B.lift, (B.side === 'x' ? c : -c) * B.sc);
       if (B.own) B.wheels[h].forEach(m => { const x = m.clone(); x.scale.setScalar(B.sc); w.add(x); });
@@ -102,6 +102,11 @@ export async function loadGarage() {
       g.updateMatrixWorld(true); aim('neck', 'head_end', g.worldToLocal(wp(head)).add(V(-h * .05, .3, -.12 - t * .05)));
       g.updateMatrixWorld(true); helmet.position.copy(g.worldToLocal(wp(head))).add(V(0, .13, -.04)); head.scale.setScalar(.01);
     };
+    // tail light and silencer
+    const part = (geo, o, x, y, z, rx = 0) => { const q = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(o)); q.position.set(x, y, z); q.rotation.x = rx; g.add(q); return q; };
+    part(new THREE.BoxGeometry(.11, .035, .03), { color: 0x550000, emissive: 0xff1a0a, emissiveIntensity: 4 }, 0, .83, .82);
+    part(new THREE.CylinderGeometry(.065, .055, .42, 20), { color: 0x555a60, metalness: 1, roughness: .28 }, .17, .55, .66, 1.38);
+    part(new THREE.CylinderGeometry(.05, .05, .02, 20), { color: 0x050505 }, .17, .59, .875, 1.38);
     pose(0, 0);
     g.traverse(o => {
       if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = !ghost;
