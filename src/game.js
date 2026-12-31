@@ -249,6 +249,7 @@ function cameraFor(b, visual, dt) {
   g.updateMatrixWorld(true);
   if (camera === 2 || camera === 3) {
     cam.position.copy(g.localToWorld(camera === 2 ? V(S.hang * .1, 1.42 - S.tuck * .14, -.02 - S.tuck * .12) : V(0, 1.16, -.12)));
+    if (visual.baked) cam.position.copy(g.localToWorld(V(0, 1.28, -.68)));
     look.copy(cam.position).addScaledVector(f, 20); look.y -= camera === 2 ? 1.8 : 2.2;
   } else {
     S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);

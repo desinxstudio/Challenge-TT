@@ -7,27 +7,12 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), { clamp } = THREE
 const loader = new GLTFLoader(), load = n => loader.loadAsync(`./vendor/${n}.glb`);
 
 export async function loadGarage() {
-  const [sport, mid, wheelG] = await Promise.all(['Motor_Bike', 'Bike_2', 'Wheel'].map(load));
-  for (const g of [sport, mid]) {
-    const inner = g.scene, c = new THREE.Box3().setFromObject(inner).getCenter(V());
-    inner.position.sub(c); g.scene = new THREE.Group().add(inner); g.scene.updateMatrixWorld(true);
-  }
-  wheelG.scene.traverse(o => {
-    if (!o.isMesh) return;
-    const p = o.geometry.attributes.position, ix = o.geometry.index.array, keep = [], v = V(); o.updateWorldMatrix(true, false);
-    for (let i = 0; i < ix.length; i += 3) {
-      let r = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(p, ix[i + k]).applyMatrix4(o.matrixWorld); r += Math.hypot(v.y, v.z) / 3; }
-      if (r < .385) keep.push(ix[i], ix[i + 1], ix[i + 2]);
-    }
-    o.geometry.setIndex(keep);
-  });
-  const tyre = new THREE.LatheGeometry([[.375, -.11], [.42, -.135], [.465, -.105], [.488, -.05], [.492, 0], [.488, .05], [.465, .105], [.42, .135], [.375, .11]].map(q => new THREE.Vector2(...q)), 40).rotateZ(Math.PI / 2);
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: .75 });
-  const MODELS = [
-    { g: sport, turn: -Math.PI / 2, sc: 1.08, lift: .59, hubs: [[-.678, -.271, .273, .069], [.66, -.257, .291, .085]], side: 'x', own: false },
-    { g: mid, turn: Math.PI, sc: 1.77, lift: .54, hubs: [[.42, -.134, .164, .05], [-.394, -.115, .188, .066]], side: 'z', own: true }];
-  for (const B of MODELS) {
-    B.wheels = [[], []]; B.g.scene.updateMatrixWorld(true);
+  // model 0: Hero.glb (rider built in, wheels cut from one mesh). model 1: sport-motorcycle.glb + animated rider.
+  const [hero, sport] = await Promise.all(['Hero', 'sport-motorcycle'].map(load));
+  const inner = hero.scene, centre = new THREE.Box3().setFromObject(inner).getCenter(V());
+  inner.position.sub(centre); const spin = new THREE.Group().add(inner); spin.rotation.y = Math.PI; hero.scene = new THREE.Group().add(spin);
+  const MODELS = [{ g: hero, turn: -Math.PI / 2, sc: 1.87, lift: .7, hubs: [[-.386, -.217, .154, .036], [.38, -.211, .161, .052]], side: 'x', own: true }];
+  for (const B of MODELS) {    B.wheels = [[], []]; B.g.scene.updateMatrixWorld(true);
     B.g.scene.traverse(o => {
       if (!o.isMesh) return;
       for (const n of ['position', 'normal']) {
@@ -55,16 +40,29 @@ export async function loadGarage() {
 
   /** A complete bike with its own rider. `model` 0 or 1. */
   async function makeBike(model, ghost = false) {
-    const B = MODELS[model], g = new THREE.Group(), body = B.g.scene.clone();
+    if (!model) {
+    const B = MODELS[0], g = new THREE.Group(), body = B.g.scene.clone();
     body.rotation.y = B.turn; body.scale.setScalar(B.sc); body.position.y = B.lift; g.add(body);
     const paint = [];
     body.traverse(o => { if (o.isMesh) { const m = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, o.material); m.defines = { STANDARD: '', PHYSICAL: '' }; Object.assign(m, { clearcoat: .8, clearcoatRoughness: .12, roughness: .35 }); o.material = m; bikeSurface(m); paint.push(m); } });
     const wheels = B.hubs.map(([c, cy, r], h) => {
       const w = new THREE.Group(); w.position.set(0, cy * B.sc + B.lift, (B.side === 'x' ? c : -c) * B.sc);
-      if (B.own) B.wheels[h].forEach(m => { const x = m.clone(); x.scale.setScalar(B.sc); w.add(x); });
-      else { const q = new THREE.Group(); q.add(wheelG.scene.clone(), new THREE.Mesh(tyre, rubber)); q.scale.setScalar(2 * r * B.sc / .98); w.add(q); }
+      B.wheels[h].forEach(m => { const x = m.clone(); x.scale.setScalar(B.sc); w.add(x); });
       g.add(w); return w;
     });
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(.09, .03, .02), new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff1a0a }));
+    tail.position.set(0, .9, 1.01); g.add(tail);
+    // paint choice recolours the blue accents only, so leathers and white bodywork stay true
+    const accent = { value: new THREE.Color(0x1746c9) };
+    paint.forEach(m => { const before = m.onBeforeCompile; m.onBeforeCompile = sh => { before(sh); sh.uniforms.accent = accent;
+      sh.fragmentShader = 'uniform vec3 accent;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, accent * (diffuseColor.b * 1.6), smoothstep(.05, .2, diffuseColor.b - diffuseColor.r * 1.5));`); }; });
+    return finish({ g, wheels, tail, baked: true, pose: () => {}, rider: new THREE.Group(), helmet: new THREE.Group(), livery: c => accent.value.set(c) }, ghost);
+    }
+    const g = new THREE.Group(), body = sport.scene.clone(); body.rotation.y = Math.PI; g.add(body); g.updateMatrixWorld(true);
+    const paint = [];
+    body.traverse(o => { if (o.isMesh && /^Paint_(White|Crimson)/.test(o.material.name)) { o.material = o.material.clone(); if (/Crimson/.test(o.material.name)) paint.push(o.material); } });
+    const wheels = ['Wheel_Front', 'Wheel_Rear'].map(n => { const node = body.getObjectByName(n), w = new THREE.Group(); w.position.copy(node.getWorldPosition(V())); g.add(w); w.attach(node); return w; });
     const rider = (await load('Rider')).scene; riders.push(rider);
     rider.rotation.y = Math.PI; g.add(rider); g.updateMatrixWorld(true);
     const bone = n => rider.getObjectByName(n), wp = o => o.getWorldPosition(V());
@@ -105,18 +103,21 @@ export async function loadGarage() {
     };
     // tail light and silencer
     const part = (geo, o, x, y, z, rx = 0) => { const q = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(o)); q.position.set(x, y, z); q.rotation.x = rx; g.add(q); return q; };
-    const tail = part(new THREE.BoxGeometry(.11, .035, .03), { color: 0x550000, emissive: 0xff1a0a, emissiveIntensity: 4 }, 0, .83, .82);
-    part(new THREE.CylinderGeometry(.065, .055, .42, 20), { color: 0x555a60, metalness: 1, roughness: .28 }, .17, .55, .66, 1.38);
-    part(new THREE.CylinderGeometry(.05, .05, .02, 20), { color: 0x050505 }, .17, .59, .875, 1.38);
+    const tail = part(new THREE.BoxGeometry(.09, .03, .02), { color: 0x550000, emissive: 0xff1a0a, emissiveIntensity: 4 }, 0, .83, .82);
     pose(0, 0);
+    const livery = (bikeColour, helmetColour) => { paint.forEach(m => m.color.set(bikeColour)); shell.color.set(helmetColour); };
+    return finish({ g, wheels, tail, pose, livery, rider, helmet }, ghost);
+  }
+
+  function finish({ g, tail, ...parts }, ghost) {
     g.traverse(o => {
       if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = !ghost;
       if (ghost) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = .28; o.material.depthWrite = false; }
     });
     g.rotation.order = 'YXZ';
-    const livery = (bikeColour, helmetColour) => { paint.forEach(m => m.color.set(bikeColour)); shell.color.set(helmetColour); };
     const brake = on => { tail.material.emissiveIntensity = on ? 14 : 2.5; };
-    return { group: g, wheels, brake, pose, livery, rider, helmet };
+    return { group: g, brake, ...parts };
   }
+
   return { makeBike };
 }

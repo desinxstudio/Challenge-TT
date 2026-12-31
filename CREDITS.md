@@ -4,3 +4,6 @@
 - Three.js and its loaders: MIT (`vendor/LICENSE`). Strada textures: MIT (`vendor/STRADA-LICENSE.txt`). Grass texture and HDR: Three.js examples.
 - Models in `vendor/*.glb` and `botany.webp`: supplied by the project owner. Confirm you hold the rights before publishing.
 - Rider names are invented. This is an unofficial game, not endorsed by the Isle of Man TT organisers; check trademark rules before publishing under a "TT" name.
+
+- "Sport Motorcycle" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0. Recoloured.
+- vendor/Hero.glb: simplified and compressed from supersport_bike.glb, supplied by the project owner. Source and licence to be confirmed.
