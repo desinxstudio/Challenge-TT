@@ -48,9 +48,9 @@ guide.frustumCulled = false; scene.add(guide);
 const data = await (await fetch('./data/course.json')).json();
 const track = buildTrack(data), world = createWorld(scene, track, data.origin), hud = createHud(track), pov = createPov(R, scene, cam), stations = timingStations(track);
 const garage = await loadGarage();
-const bikes = [await garage.makeBike(0), await garage.makeBike(1)];
-const ghost = await garage.makeBike(0, true);
-const rivals = []; for (let i = 0; i < 6; i++) rivals.push(await garage.makeBike(i % 2));
+const bikes = [await garage.makeBike()];
+const ghost = { group: new THREE.Group(), wheels: [], pose() {} };
+const rivals = [];
 rivals.forEach((r, i) => r.livery(new THREE.Color().setHSL(i * .17, .5, .65), new THREE.Color().setHSL(i * .17 + .08, .8, .45)));
 for (const b of [...bikes, ghost, ...rivals]) { b.group.visible = false; scene.add(b.group); }
 
@@ -61,7 +61,7 @@ Object.entries(TYRES).forEach(([k, e]) => option('tyre', k, e.name)); $('tyre').
 track.marks.forEach(m => option('start', m.s, `${m.name} (mile ${(m.s / 1609.34).toFixed(1)})`));
 const career = () => store.get('career', 0);
 function specs() {
-  const ev = $('mode').value === 'career' ? CAREER[Math.min(career(), CAREER.length - 1)] : $('event').value, c = CLASSES[EVENTS[ev].bike];
+  const ev = 'superbike', c = CLASSES[EVENTS[ev].bike];
   const top = c.redline / 60 * 2 * Math.PI * .31 / (c.ratios[5] * c.final);
   const power = Math.max(...c.curve.map(([f, t]) => f * c.redline * t * c.peakTorque * Math.PI / 30)) / 1000;
   $('specs').textContent = `${c.name}\n${c.mass} kg wet · about ${Math.round(power)} kW · redline ${c.redline} rpm\ngeared for about ${Math.round(top * 3.6)} km/h · fuel ${c.tank} L · race ${EVENTS[ev].laps || c.raceLaps} laps` +
@@ -90,10 +90,10 @@ function weatherLook(name, altitude) {
 }
 
 function startSession() {
-  const mode = $('mode').value, event = mode === 'career' ? CAREER[Math.min(career(), CAREER.length - 1)] : $('event').value;
+  const mode = $('mode').value, event = 'superbike';
   const cls = EVENTS[event].bike, c = CLASSES[cls], weather = $('weather').value;
-  const laps = mode === 'qualifying' ? 1 : $('laps').value === 'official' ? EVENTS[event].laps || c.raceLaps : +$('laps').value;
-  const practice = mode === 'practice', from = practice ? +$('start').value : 0;
+  const laps = mode === 'trial' ? +$('laps').value : 1;
+  const practice = mode === 'practice', from = 0;
   const number = practice || mode === 'trial' ? 1 : clamp(Math.round(+$('number').value) || 1, 1, 20);
   const bike = createBike(track, cls, params(), from, -1);
   const field = new Field(track, { cls, weather, water: WEATHER[weather].water, count: 20, playerNumber: number, laps: practice ? 99 : laps, solo: practice || mode === 'trial', pace: +$('pace').value, seed: 1 + (Date.now() % 100000) });
@@ -112,6 +112,9 @@ function finish(title, lines) {
   S.done = true; menu(true); $('result').textContent = [title, ...lines].join('\n'); $('menu').scrollTop = 0; $('resume').hidden = true;
 }
 function result() {
+  { const sp = S.field.player.splits, n = stations.length, times = Array.from({ length: S.laps }, (_, i) => sp[(i + 1) * n - 1] - (i ? sp[i * n - 1] : 0));
+    const best = Math.min(...times), old = store.get('bestLap', 0); if (!old || best < old) store.set('bestLap', best);
+    return finish('BEST LAP ' + fmt(best), [...times.map((t, i) => `Lap ${i + 1}   ${fmt(t)}${t === best ? '   ★' : ''}`), !old || best < old ? 'New record.' : 'Record: ' + fmt(old)]); }
   const total = S.field.player.splits.at(-1), lines = [`${EVENTS[S.event].name} · ${S.laps} lap${S.laps > 1 ? 's' : ''} · ${fmt(total)} · average ${(S.laps * track.length / total * 3.6).toFixed(1)} km/h`];
   // let the rest of the field finish
   for (let n = 0; n < 200000 && S.field.riders.some(r => !r.done); n++) S.field.step(.2, null);
@@ -346,7 +349,7 @@ R.setAnimationLoop(now => {
   place(v, b.x, b.y - (b.susF + b.susR) * .3, b.z, b.h + (b.crash ? 0 : Math.sign(b.phi) * b.slip), slide, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .25, S.wheel);
   const ax = S.field.player.b?.ax || 0; v.pose(S.hang, Math.max(-.5, Math.min(1, S.tuck + ax * .05))); v.brake(ax < -2);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
-  draw(scene, cam, b.v);
+  draw(scene, cam, camera === 2 ? 0 : b.v);
   if (!paused) drawHud();
 });
 // handy for tuning from the console; advance() runs the simulation without drawing

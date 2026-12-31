@@ -1,11 +1,12 @@
 // First-person cockpit, fixed to the camera. Units are metres: x right, y up, -z forward.
 import * as THREE from 'three';
+import { drawDash } from './dash.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export function createPov(R, scene, cam) {
   const root = new THREE.Group(), bars = new THREE.Group(); root.add(bars); cam.add(root); scene.add(cam); root.visible = false;
   const M = (color, roughness = .4, metalness = 0, extra = {}) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, ...extra });
   const paint = M(0xc3121c, .28, .1, { clearcoat: 1, clearcoatRoughness: .08 }), black = M(0x0b0c0e, .55), rubber = M(0x141416, .85),
-    alloy = M(0xb9bec4, .32, 1), steel = M(0x6d7278, .25, 1), gold = M(0xc9962f, .25, 1), leather = M(0x15171c, .6), suit = M(0x1746c9, .5), white = M(0xe8e8e8, .5);
+    alloy = M(0x70757c, .55, 1), steel = M(0x6d7278, .25, 1), gold = M(0xc9962f, .25, 1), leather = M(0x15171c, .6), suit = M(0x1746c9, .5), white = M(0xe8e8e8, .5);
   const add = (geo, mat, x = 0, y = 0, z = 0, to = root) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.frustumCulled = false; to.add(m); return m; };
   const tube = (pts, r, mat, to = bars) => { const c = new THREE.CatmullRomCurve3(pts.map(p => V(...p))); add(new THREE.TubeGeometry(c, 24, r, 14), mat, 0, 0, 0, to); for (const p of [pts[0], pts.at(-1)]) add(new THREE.SphereGeometry(r, 14, 10), mat, ...p, to); };
   const cyl = (r, len, mat, x, y, z, to, rx = 0, rz = 0) => { const m = add(new THREE.CylinderGeometry(r, r, len, 32), mat, x, y, z, to); m.rotation.set(rx, 0, rz); return m; };
@@ -55,21 +56,8 @@ export function createPov(R, scene, cam) {
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const pod = new THREE.Group(); pod.position.set(0, -.26, -.79); pod.rotation.x = -.3; root.add(pod);
   add(new THREE.BoxGeometry(.29, .15, .05), black, 0, 0, -.027, pod);
-  add(new THREE.PlaneGeometry(.27, .135), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, 0, .001, pod);
-  const label = (t, x, y, px, col = '#fff') => { h.fillStyle = col; h.font = `italic 700 ${px}px 'Barlow Condensed', sans-serif`; h.textAlign = 'center'; h.fillText(t, x, y); };
-  function dash(b) {
-    const red = b.c.redline, top = Math.ceil(red / 1000) + 1, A = v => 2.36 + v / top * 4.71;
-    h.fillStyle = '#05070a'; h.fillRect(0, 0, 512, 256);
-    h.lineWidth = 10; h.strokeStyle = '#e5231b'; h.beginPath(); h.arc(132, 135, 108, A(red / 1000), A(top)); h.stroke();
-    for (let i = 0; i <= top; i++) label(i, 132 + Math.cos(A(i)) * 88, 143 + Math.sin(A(i)) * 88, 22);
-    const a = A(b.rpm / 1000); h.strokeStyle = '#ff3b20'; h.lineWidth = 6; h.beginPath(); h.moveTo(132, 135); h.lineTo(132 + Math.cos(a) * 102, 135 + Math.sin(a) * 102); h.stroke();
-    label('x1000 rpm', 132, 185, 18, '#8aa');
-    h.fillStyle = '#b9d8c8'; h.fillRect(262, 42, 232, 150);
-    label(Math.round(b.v * 3.6), 345, 150, 104, '#08120e'); label('km/h', 345, 180, 24, '#08120e'); label(b.v < .5 ? 'N' : b.gear, 455, 130, 80, '#08120e');
-    label(`${Math.round(b.temp)}°C    ${b.fuel.toFixed(1)} L`, 378, 228, 28, '#9fe');
-    const f = (b.rpm / red - .78) / .18; for (let i = 0; i < 8; i++) { h.fillStyle = f > i / 8 ? (i < 5 ? '#3ddc61' : '#ff3b30') : '#222'; h.fillRect(274 + i * 27, 14, 20, 14); }
-    tex.needsUpdate = true;
-  }
+  add(new THREE.PlaneGeometry(.28, .14), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, 0, .001, pod);
+  function dash(b) { drawDash(h, b); tex.needsUpdate = true; }
   // mirrors show a live rear view, refreshed every third frame
   const rt = new THREE.WebGLRenderTarget(384, 192, { type: THREE.HalfFloatType }), rear = new THREE.PerspectiveCamera(32, 2, .5, 1500);
   rt.texture.wrapS = THREE.RepeatWrapping; rt.texture.repeat.x = -1;

@@ -1,4 +1,5 @@
 // Canvas dashboard and timing screen. Every indicator reads live physics or timing data.
+import { drawDash } from './dash.js';
 const TAU = Math.PI * 2;
 export const fmt = (t, dp = 2) => t == null ? '--' : `${t / 60 | 0}:${(t % 60).toFixed(dp).padStart(dp + 3, '0')}`;
 
@@ -10,26 +11,6 @@ export function createHud(track) {
   const arc = (x, y, r, a, b, col, w) => { h.strokeStyle = col; h.lineWidth = w; h.beginPath(); h.arc(x, y, r, a, b); h.stroke(); };
   const disc = (x, y, r, col) => { h.fillStyle = col; h.beginPath(); h.arc(x, y, r, 0, TAU); h.fill(); };
   const box = (x, y, w, ht, col = '#0b0f14b0') => { h.fillStyle = col; h.fillRect(x, y, w, ht); };
-  let needle = 0;
-  function dial(b) {
-    const c = b.c, top = Math.ceil(c.redline / 1000) + 1, A = v => 2.3 + v / top * 4.82;
-    needle += (b.rpm / 1000 - needle) * .35;
-    disc(0, 0, 150, '#777d84'); disc(0, 0, 140, '#07090b'); disc(0, 0, 128, '#1b1f23');
-    arc(0, 0, 133, A(c.redline / 1000 * .9), A(c.redline / 1000), '#ffc21a', 9); arc(0, 0, 133, A(c.redline / 1000), A(top), '#e5231b', 9);
-    for (let i = 0; i <= top; i++) { const a = A(i), x = Math.cos(a), y = Math.sin(a); h.strokeStyle = '#fff'; h.lineWidth = 3; h.beginPath(); h.moveTo(x * 108, y * 108); h.lineTo(x * 122, y * 122); h.stroke(); text(i, x * 91, y * 91 + 8, top > 13 ? 21 : 25); }
-    disc(0, 0, 54, '#0b3b42'); text(b.v < .5 ? 'N' : b.gear, 0, 20, 62); text('x1000 rpm', 0, -24, 14);
-    const a = A(needle); h.strokeStyle = '#ff2a20'; h.lineWidth = 5; h.beginPath(); h.moveTo(Math.cos(a) * 56, Math.sin(a) * 56); h.lineTo(Math.cos(a) * 118, Math.sin(a) * 118); h.stroke();
-    text(Math.round(b.v * 3.6), 0, 100, 46); text('km/h', 0, 119, 15);
-    // shift lights
-    const f = (b.rpm / c.redline - .78) / .18;
-    for (let i = 0; i < 8; i++) disc(-77 + i * 22, -168, 8, f > i / 8 ? (i < 4 ? '#3ddc61' : i < 6 ? '#ffd23f' : '#ff3b30') : '#ffffff25');
-    // fuel and temperature arcs
-    for (const [side, v, label, col] of [[-1, (b.temp - 40) / 80, `${Math.round(b.temp)}°C`, b.temp > 105 ? '#ff5a4d' : '#35e0ee'], [1, b.fuel / c.tank, `${b.fuel.toFixed(1)} L`, b.fuel < 5 ? '#ff5a4d' : '#35e0ee']]) {
-      const mid = side < 0 ? Math.PI : 0;
-      for (let i = 0; i < 12; i++) { const q = mid - side * (-.55 + i * .1); arc(0, 0, 172, q - .032, q + .032, (11 - i) / 12 < v ? col : '#ffffff28', 17); }
-      text(label, side * 135, 138, 20, col);
-    }
-  }
   const lamp = (label, on, armed, x, y) => { box(x, y, 52, 24, on ? '#ffb000' : armed ? '#24414a' : '#0009'); text(label, x + 26, y + 18, 17, on ? '#111' : armed ? '#bfeef5' : '#777'); };
 
   function mini(x, y, r, b, others) {
@@ -75,7 +56,7 @@ export function createHud(track) {
         const bar = (label, val, y) => { text(label, 20, y, 15, '#cfd8df', 'left'); box(58, y - 9, 70, 7, '#ffffff25'); box(58, y - 9, 70 * val, 7, val > .5 ? '#3ddc61' : val > .25 ? '#ffd23f' : '#ff3b30'); };
         bar('Tyre', 1 - b.wear, low - 48); bar('Bike', 1 - b.damage, low - 26); text(`${Math.round(Math.abs(b.phi) * 57.3)}°`, 150, low - 34, 26);
         [[`TC ${b.setup.tc}`, b.tcActive || b.setup.tc > 0], ['ABS', b.setup.abs], ['AID', v.assist]].forEach(([t, on], i) => text(t, 210, low - 50 + i * 17, 15, on ? '#bfeef5' : '#777'));
-        if (!v.pov) { h.save(); h.translate(w - 105, low - 105); h.scale(.5, .5); dial(b); h.restore(); }
+        if (!v.pov) { h.save(); h.translate(w - 268, low - 140); h.scale(.5, .5); drawDash(h, b); h.restore(); }
       } else if (!v.pov) { text(`${Math.round(b.v * 3.6)}`, w - 24, low - 30, 56, '#fff', 'right'); text(`gear ${b.gear}`, w - 24, low - 12, 17, '#fff', 'right'); }
     },
     hide() { h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, el.width, el.height); },

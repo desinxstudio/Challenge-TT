@@ -48,7 +48,7 @@ export function createWorld(scene, track, origin) {
   // ---- shared materials
   const asphalt = paint(512, 512, g => {
     g.fillStyle = '#5d5e62'; g.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '0,0,0' : '255,255,240'},${rnd() * .2})`; g.fillRect(rnd() * 512, rnd() * 512, 2, 2); }
+    for (let i = 0; i < 26000; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '0,0,0' : '255,255,240'},${rnd() * .1})`; g.fillRect(rnd() * 512, rnd() * 512, 2, 2); }
     g.fillStyle = '#0000001c'; g.fillRect(110, 0, 80, 512); g.fillRect(320, 0, 80, 512);
     g.fillStyle = '#ecebe2'; g.fillRect(14, 0, 8, 512); g.fillRect(490, 0, 8, 512); g.fillRect(252, 0, 7, 190);
   });
@@ -56,7 +56,7 @@ export function createWorld(scene, track, origin) {
   const grain = paint(256, 256, c => { for (let x = 0; x < 256; x += 2) for (let y = 0; y < 256; y += 2) { const q = rnd() * 255 | 0; c.fillStyle = `rgb(${q},${q},${q})`; c.fillRect(x, y, 2, 2); } });
   grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(5, 8); grain.colorSpace = THREE.NoColorSpace;
   asphalt.anisotropy = 16;
-  const roadMat = mat({ map: asphalt, bumpMap: grain, bumpScale: .35, roughness: .86 }); weather(roadMat, true);
+  const roadMat = mat({ map: asphalt, bumpMap: grain, bumpScale: .12, roughness: .86 }); weather(roadMat, true);
   const grassMat = mat({ map: image('grass.jpg'), color: 0xc8d8a0 }), terrainMat = mat({ map: image('grass.jpg'), vertexColors: true });
   weather(grassMat); weather(terrainMat);
   const stoneMat = mat({ map: image('stone.jpg'), side: THREE.DoubleSide }), bankMat = mat({ map: image('grass.jpg'), color: 0x7f9a55, side: THREE.DoubleSide });
