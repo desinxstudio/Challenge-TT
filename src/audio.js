@@ -1,4 +1,4 @@
-// Engine is a recorded loop (vendor/engine_loop.wav); other sounds are synthesised.
+// Engine is a recorded loop (vendor/engine_low/mid/high.wav); other sounds are synthesised.
 export function createAudio() {
   const ac = new AudioContext(), master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination);
   const noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
@@ -17,22 +17,33 @@ export function createAudio() {
     o.connect(g).connect(master); o.start(); o.stop(ac.currentTime + time);
   };
   const thud = (level, freq) => { const s = loop(), f = ac.createBiquadFilter(), g = ac.createGain(); f.frequency.value = freq; g.gain.setValueAtTime(level, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .4); s.connect(f).connect(g).connect(master); s.start(); s.stop(ac.currentTime + .4); };
-  // recorded engine: one steady loop, pitched by revs and shaped by throttle
-  const eng = ac.createBufferSource(), tone = ac.createBiquadFilter(), vol = ac.createGain(); vol.gain.value = 0; eng.loop = true; tone.type = 'lowpass';
-  eng.connect(tone).connect(vol).connect(master);
-  fetch('./vendor/engine_loop.wav').then(r => r.arrayBuffer()).then(d => ac.decodeAudioData(d)).then(buf => { eng.buffer = buf; eng.start(); });
+  // recorded engine: three loops (low, mid, high revs) crossfaded, each only gently pitched
+  const tone = ac.createBiquadFilter(), bus = ac.createGain(); bus.gain.value = 0; tone.type = 'lowpass'; tone.connect(bus).connect(master);
+  const bands = [['low', .18], ['mid', .55], ['high', .9]].map(([name, at]) => {
+    const src = ac.createBufferSource(), g = ac.createGain(); src.loop = true; g.gain.value = 0; src.connect(g).connect(tone);
+    fetch(`./vendor/engine_${name}.wav`).then(r => r.arrayBuffer()).then(d => ac.decodeAudioData(d)).then(buf => { src.buffer = buf; src.start(); });
+    return { src, g, at };
+  });
+  let smooth = .15;
   return {
     resume: () => ac.resume(),
     mute: () => set(master.gain, master.gain.value > .1 ? 0 : .5),
-    silence() { set(vol.gain, 0); for (const c of [fire, sub, rasp, wind, road, squeal, crowd, rain]) set(c.g.gain, 0); },
+    silence() { set(bus.gain, 0); for (const c of [fire, sub, rasp, wind, road, squeal, crowd, rain]) set(c.g.gain, 0); },
     beep: (go) => hit(go ? 1200 : 700, .35, go ? .6 : .15, 'square'),
     event(name) { if (name === 'shift') thud(.25, 1800); if (name === 'land') { thud(.9, 260); hit(60, .6, .3); } if (name === 'scrape') thud(.5, 3000); if (name === 'crash') { thud(1.4, 1200); hit(48, .9, .7); } },
     update(b, { crowdLevel = 0, water = 0 } = {}) {
-      const revs = b.rpm / b.c.redline, load = b.thr;
-      set(eng.playbackRate, .45 + revs * 1.35); set(tone.frequency, 1500 + revs * 5000 + load * 7000);
-      set(vol.gain, (.45 + load * .5 + revs * .2) * (b.cut > 0 ? .35 : 1));
-      const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .55);
-      set(road.g.gain, b.air > 0 ? 0 : Math.min(.5, v * .5) * (Math.abs(b.d) > 4 ? 2 : 1));
+      const revs = Math.min(1, b.rpm / b.c.redline), load = b.thr;
+      smooth += (revs - smooth) * .25; // no zipper jumps on gear changes
+      const x = Math.min(.9, Math.max(.18, smooth)), span = .37;
+      for (const k of bands) {
+        const near = Math.max(0, 1 - Math.abs(x - k.at) / span);
+        set(k.g.gain, Math.sin(near * Math.PI / 2)); // equal-power crossfade
+        set(k.src.playbackRate, Math.min(1.45, Math.max(.75, 1 + (smooth - k.at) * .8)));
+      }
+      set(tone.frequency, 2500 + smooth * 6000 + load * 8000);
+      set(bus.gain, (.55 + load * .6 + smooth * .25) * (b.cut > 0 ? .4 : 1));
+      const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .22);
+      set(road.g.gain, b.air > 0 ? 0 : Math.min(.22, v * .22) * (Math.abs(b.d) > 4 ? 2 : 1));
       set(squeal.g.gain, Math.min(.35, b.slip * .9 + (b.absActive ? .05 : 0) + (b.lock > 0 ? .2 : 0)));
       set(crowd.g.gain, crowdLevel * .25 * Math.max(.15, 1 - v)); set(rain.g.gain, water * .09);
     },
