@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {HDRLoader} from './vendor/HDRLoader.js';
 import {GLTFLoader} from './vendor/loaders/GLTFLoader.js';
+import {FX} from './fx.js';
 import {Sky} from './vendor/Sky.js';
 const $=id=>document.getElementById(id),V=(x,y,z)=>new THREE.Vector3(x,y,z),clamp=THREE.MathUtils.clamp;
 let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
@@ -14,7 +15,7 @@ const sunDir=V(-.6,.42,.5).normalize(),sky=new Sky();sky.scale.setScalar(8000);
 Object.entries({turbidity:4,rayleigh:1.6,mieCoefficient:.004,mieDirectionalG:.8}).forEach(([k,v])=>sky.material.uniforms[k].value=v);
 sky.material.uniforms.sunPosition.value.copy(sunDir);scene.add(sky);
 scene.fog=new THREE.Fog(0xa9bccb,500,3800);
-scene.add(new THREE.HemisphereLight(0xbcd4ee,0x46552f,.7));
+const hemi=new THREE.HemisphereLight(0xbcd4ee,0x46552f,.7);scene.add(hemi);let fx;
 const sun=new THREE.DirectionalLight(0xffe7c4,4);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
 Object.assign(sun.shadow.camera,{left:-60,right:60,top:60,bottom:-60,far:400});sun.shadow.bias=-.0005;scene.add(sun,sun.target);
 
@@ -59,7 +60,7 @@ const asphalt=document.createElement('canvas');asphalt.width=asphalt.height=1024
 for(let i=0;i<90000;i++){const c=60+rnd()*65|0;g.fillStyle=`rgb(${c},${c},${c+3})`;g.fillRect(rnd()*1024,rnd()*1024,1.6,1.6)}
 g.fillStyle='#0000001c';g.fillRect(230,0,150,1024);g.fillRect(644,0,150,1024);g.fillStyle='#d9d9d2';g.fillRect(28,0,13,1024);g.fillRect(983,0,13,1024);g.fillRect(506,0,11,450)}
 const road=new THREE.CanvasTexture(asphalt);road.wrapT=THREE.RepeatWrapping;road.colorSpace=THREE.SRGBColorSpace;road.anisotropy=16;
-ribbon(-5,5,0,0,mat({map:road,roughness:.92,envMapIntensity:.4}),10);
+const roadMesh=ribbon(-5,5,0,0,mat({map:road,roughness:.92,envMapIntensity:.4}),10);
 const photo=(n,rx=1,ry=1)=>{const t=TL.load(`./vendor/${n}.jpg`);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=16;return t};
 const grass=photo('grass');
 ribbon(-7,-5,-.05,0,mat({map:grass}));ribbon(5,7,0,-.05,mat({map:grass}));
@@ -137,10 +138,14 @@ const r=riderG.scene.clone?riderG.scene:riderG;r.rotation.y=Math.PI;r.position.s
 const bn=n=>r.getObjectByName(n),wp=o=>o.getWorldPosition(V(0,0,0));r.position.add(V(0,.93,.3).sub(wp(bn('Hips'))));const home=r.position.clone();
 const aim=(a,c,t)=>{g.updateMatrixWorld(true);const o=bn(a),p=wp(o),q=new THREE.Quaternion().setFromUnitVectors(wp(bn(c)).sub(p).normalize(),g.localToWorld(t).sub(p).normalize());
 q.multiply(o.getWorldQuaternion(new THREE.Quaternion()));o.quaternion.copy(o.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q))};
+// two-bone IK: hands stay on the bars and feet on the pegs while the hips move
+const ik=(a,b,c,target,pole)=>{g.updateMatrixWorld(true);const A=wp(bn(a)),B=wp(bn(b)),l1=A.distanceTo(B),l2=B.distanceTo(wp(bn(c))),T=g.localToWorld(target.clone()),dir=T.clone().sub(A),d=clamp(dir.length(),Math.abs(l1-l2)+.001,l1+l2-.001);dir.normalize();
+const side=g.localToWorld(pole.clone()).sub(A);side.addScaledVector(dir,-side.dot(dir)).normalize();const cs=clamp((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1),mid=A.clone().addScaledVector(dir,l1*cs).addScaledVector(side,l1*Math.sqrt(1-cs*cs));
+aim(a,b,g.worldToLocal(mid));aim(b,c,target.clone())};
 // h: hang-off (-1 left, 1 right), t: tuck (0 sat up, 1 flat on the tank)
 const pose=(h,t)=>{const X=h*.17;r.position.set(home.x+X,home.y-Math.abs(h)*.05,home.z);aim('Hips','neck',V(X*1.9,1.3-t*.14,-.08-t*.16));
-for(const[n,d]of[['Left',-1],['Right',1]]){const k=Math.max(0,h*d);aim(n+'Arm',n+'ForeArm',V(d*.31+X,1.03-t*.05,-.18));aim(n+'ForeArm',n+'Hand',V(d*.31,.95,-.43));
-aim(n+'UpLeg',n+'Leg',V(d*(.25+k*.3)+X*.5,.76-k*.2,-.12));aim(n+'Leg',n+'Foot',V(d*.21,.39,.22));aim(n+'Foot',n+'ToeBase',V(d*.22,.34,.06))}
+for(const[n,d]of[['Left',-1],['Right',1]]){const k=Math.max(0,h*d);ik(n+'Arm',n+'ForeArm',n+'Hand',V(d*.27,.94,-.44),V(d*.65+X,.8,0));
+ik(n+'UpLeg',n+'Leg',n+'Foot',V(d*.2,.39,.22),V(d*(.3+k*.8)+X,.85-k*.4,-.6));aim(n+'Foot',n+'ToeBase',V(d*.22,.34,.06))}
 g.updateMatrixWorld(true);aim('neck','head_end',g.worldToLocal(wp(bn('neck'))).add(V(-h*.05,.3,-.12-t*.05)))};
 pose(0,0);g.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.castShadow=!ghost;if(ghost){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.28;o.material.depthWrite=false}});
 g.rotation.order='YXZ';g.userData={wheels,pose,head:bn('neck')};scene.add(g);return g}
@@ -163,7 +168,7 @@ let best=null;choose(0);
 
 const keys={};let st,run=false,view=0,assist=true,ac,osc,gain,flashT=0;
 const flash=(t,c='#fff',d=2)=>{$('flash').textContent=t;$('flash').style.color=c;flashT=d};
-function reset(){st={s:0,d:0,psi:0,v:0,lean:0,t:-3,sec:0,splits:[],rec:[],done:false,wheel:0};flash('')}
+function reset(){st={s:0,d:0,psi:0,v:0,lean:0,t:-3,sec:0,splits:[],rec:[],done:false,wheel:0};flash('');fx?.reset()}
 reset();
 function start(){$('menu').style.display='none';run=true;reset();
 if(!ac){ac=new AudioContext();osc=ac.createOscillator();osc.type='sawtooth';const f=ac.createBiquadFilter();f.frequency.value=900;gain=ac.createGain();gain.gain.value=0;osc.connect(f).connect(gain).connect(ac.destination);osc.start()}}
@@ -175,9 +180,9 @@ document.querySelectorAll('.t').forEach(b=>{b.onpointerdown=e=>{b.setPointerCapt
 
 function step(dt){const q=at(st.s),B=BIKES[sel],G=9.81;st.t+=dt;
 if(st.t<0){flash(String(Math.ceil(-st.t)),'#ffd23f',.5);return}
-const tuck=!!(keys.ShiftLeft||keys.ShiftRight),steer=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),v=st.v,lat=Math.tan(Math.abs(st.lean));
-st.gas=(st.gas||0)+((keys.ArrowUp&&!st.done?1:0)-(st.gas||0))*Math.min(1,dt*5);
-st.brk=(st.brk||0)+((keys.ArrowDown||st.done?1:0)-(st.brk||0))*Math.min(1,dt*7);
+const tuck=!!(keys.ShiftLeft||keys.ShiftRight||keys.pt),steer=keys.ax||(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0),v=st.v,lat=Math.tan(Math.abs(st.lean));
+st.gas=(st.gas||0)+((st.done?0:Math.max(keys.ArrowUp||0,keys.pg||0))-(st.gas||0))*Math.min(1,dt*5);
+st.brk=(st.brk||0)+((st.done?1:Math.max(keys.ArrowDown||0,keys.pb||0))-(st.brk||0))*Math.min(1,dt*7);
 const room=Math.sqrt(Math.max(0,B.grip**2-lat*lat));
 let drive=st.gas*Math.min(B.power*.9/Math.max(v,10)/B.mass,G*.95),brake=st.brk*11;
 if(assist){brake=Math.min(brake,room*G);drive=Math.min(drive,Math.max(2,room*G))}
@@ -198,7 +203,7 @@ if(st.t>=st.rec.length*.1)st.rec.push([st.s,st.d]);
 if(st.s>=(st.sec+1)*LAPS*L/4){const i=st.sec++;st.splits.push(st.t);const delta=best?st.t-best.splits[i]:null;
 if(st.sec<4)flash(delta==null?`${SECT[i]} ${fmt(st.t)}`:`${delta>0?'+':'−'}${Math.abs(delta).toFixed(2)}`,delta>0?'#ff5a4d':'#59e08a');
 else{st.done=true;const pb=!best||st.t<best.time,m=medals.find(x=>st.t<=x[1]);
-flash(`${fmt(st.t)}, average ${(LAPS*L/st.t*2.237).toFixed(1)} mph${m?', '+m[0]+' replica':''}${pb?', new best':''}. R to ride again`,'#ffd23f',999);
+flash(`${fmt(st.t)}, average ${(LAPS*L/st.t*3.6).toFixed(1)} km/h${m?', '+m[0]+' replica':''}${pb?', new best':''}. R to ride again`,'#ffd23f',999);
 if(pb){best={time:st.t,splits:st.splits,rec:st.rec};try{localStorage.setItem('ctt3-'+sel,JSON.stringify(best))}catch{}}}}}
 function place(obj,s,d,psi,lean,wheel){const q=at(s);obj.position.copy(q.p).addScaledVector(q.r,d);obj.rotation.set(Math.asin(q.slope),-(q.th+psi),-lean);obj.userData.wheels.forEach(w=>w.rotation.x=-wheel);return q}
 const map=$('map').getContext('2d');
@@ -207,9 +212,10 @@ function hud(){$('time').textContent=fmt(Math.max(0,st.done?st.splits[3]:st.t));
 $('info').textContent=`Lap ${Math.min(LAPS,1+(st.s/L|0))} of ${LAPS}: ${SECT[Math.min(3,st.sec)]}\nBest ${best?fmt(best.time):'none yet'}\n`+medals.map(m=>`${m[0]} ${fmt(m[1])}`).join('\n');
 const v=st.v*2.237,gear=Math.min(6,1+(v/32|0)),rpm=clamp((v-(gear-1)*32)/32,0,1)*.6+.4;
 $('spd').innerHTML=`${v|0}<small>mph, gear ${gear}</small>`;$('rev').firstChild.style.width=rpm*100+'%';
-let note='';for(let m=20;m<400;m+=5){const k=at(st.s+m).k;if(Math.abs(k)>.006){note=`${k>0?'Right':'Left'} in ${m} m\ntake at ${Math.sqrt(BIKES[sel].grip*9.2/Math.abs(k))*2.237|0} mph`;break}}
+let note='';for(let m=20;m<400;m+=5){const k=at(st.s+m).k;if(Math.abs(k)>.006){note=`${k>0?'Right':'Left'} in ${m} m\ntake at ${Math.sqrt(BIKES[sel].grip*9.2/Math.abs(k))*3.6|0} km/h`;break}}
 $('note').innerText=note;
 if(osc){osc.frequency.value=40+rpm*150+gear*8;gain.gain.value=run?.05:0}}
+fx=FX({THREE,R,scene,cam,S,at,L,ground,roadMesh,sun,hemi,sky,keys,garage,flash,state:()=>st,restartKey:'KeyR'});
 let last=performance.now();const look=V(0,0,0);
 R.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);last=now;
 if(run)step(dt);flashT-=dt;if(flashT<0)$('flash').textContent='';
@@ -227,4 +233,4 @@ cam.position.y+=shake;cam.near=.08;
 cam.up.set(0,1,0).applyAxisAngle(f.normalize(),st.lean*(pov?.7:.25));cam.lookAt(look);
 cam.fov=(pov?78:66)+st.v*.22;cam.updateProjectionMatrix();
 sun.target.position.copy(bike.position);sun.position.copy(bike.position).addScaledVector(sunDir,150);
-if(run){hud();drawMap()}R.render(scene,cam)});
+if(run){hud();drawMap()}fx.update(dt,run,bike);fx.render(bike)});
