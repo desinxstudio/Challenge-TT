@@ -54,33 +54,29 @@ export function createHud(track) {
     draw(v) {
       const W = innerWidth, H = innerHeight, p = Math.min(devicePixelRatio, 2);
       if (el.width !== (W * p | 0) || el.height !== (H * p | 0)) { el.width = W * p; el.height = H * p; }
-      const u = Math.max(.45, Math.min(1.3, Math.min(W / 1280, H / 720))); h.setTransform(p, 0, 0, p, 0, 0); h.clearRect(0, 0, W, H);
+      const u = Math.max(.45, Math.min(1.05, Math.min(W / 1600, H / 900))); h.setTransform(p, 0, 0, p, 0, 0); h.clearRect(0, 0, W, H);
       if (v.fade > 0) { h.fillStyle = `rgba(0,0,0,${Math.min(.85, v.fade)})`; h.fillRect(0, 0, W, H); }
       h.scale(u, u); const w = W / u, ht = H / u, b = v.bike;
       if (v.flash) { h.shadowColor = '#000'; h.shadowBlur = 8; text(v.flash.text, w / 2, ht * .3, v.flash.text.length > 26 ? 34 : 68, v.flash.colour); h.shadowBlur = 0; }
       if (v.mode === 2) return;
-      // timing
-      box(w - 340, 16, 324, 96); text(fmt(Math.max(0, v.clock)), w - 30, 66, 50, '#fff', 'right');
-      text(`LAP ${v.lap}/${v.laps || '∞'}`, w - 326, 44, 24, '#ffd23f', 'left'); text(`this lap ${fmt(Math.max(0, v.lapClock))}`, w - 30, 92, 20, '#cfd8df', 'right');
-      text(`avg ${v.clock > 3 ? Math.round(v.dist / v.clock * 3.6) : 0} km/h`, w - 326, 92, 20, '#cfd8df', 'left');
-      if (v.split) text(v.split.text, w - 30, 136, 26, v.split.colour, 'right');
-      if (v.title) text(v.title, 20, 34, 24, '#ffd23f', 'left');
-      // where you are
-      const cy = w < 1700 ? 108 : 0; h.save(); h.translate(0, cy); box(w / 2 - 250, 14, 500, 62); text(v.corner.here.toUpperCase(), w / 2, 40, 28);
-      text(`next: ${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  about ${v.corner.speed} km/h` : ''}`, w / 2, 66, 19, '#cfd8df'); h.restore();
-      const low = matchMedia('(pointer:coarse)').matches ? ht - 105 / u : ht; // keep clear of touch buttons
+      // slim strips in the corners; the middle of the screen stays clear
+      const low = matchMedia('(pointer:coarse)').matches ? ht - 105 / u : ht;
+      const me = (v.board || []).find(r => r.me), left = v.laps ? Math.max(0, v.laps * track.length - v.dist) : track.length - ((v.dist % track.length) + track.length) % track.length;
+      box(w - 300, 12, 288, 70); text(fmt(Math.max(0, v.clock)), w - 22, 50, 32, '#fff', 'right');
+      text(`${me ? 'P' + me.pos : 'Solo'}  lap ${v.lap}/${v.laps || '∞'}`, w - 290, 34, 18, '#ffd23f', 'left');
+      text(`${(left / 1000).toFixed(1)} km left`, w - 290, 72, 16, '#cfd8df', 'left'); text(`lap ${fmt(Math.max(0, v.lapClock))}`, w - 22, 72, 16, '#cfd8df', 'right');
+      if (v.split) text(v.split.text, w - 22, 104, 22, v.split.colour, 'right');
+      box(w / 2 - 170, 8, 340, 42); text(v.corner.here.toUpperCase(), w / 2, 27, 19);
+      text(`${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  ${v.corner.speed} km/h` : ''}`, w / 2, 44, 15, '#cfd8df');
       if (v.mode === 0) {
-        (v.board || []).forEach((r, i) => { const y = 154 + i * 30; box(w - 260, y, 244, 27, r.me ? '#c25a00cc' : '#0b0f14a8'); text(r.pos, w - 244, y + 21, 20); text(r.name, w - 224, y + 21, 19, '#fff', 'left', 500); text(r.gap, w - 24, y + 21, 19, '#fff', 'right'); });
-        course(18, 52, 150, 170, b, v.others);
-        mini(112, low - 112, 92, b, v.others);
-        lamp(`TC ${b.setup.tc}`, b.tcActive, b.setup.tc > 0, 220, low - 58); lamp('ABS', b.absActive, b.setup.abs, 278, low - 58); lamp('AIR', b.air > 0, false, 336, low - 58); lamp('AID', false, v.assist, 394, low - 58);
-        const bar = (label, val, y) => { text(label, 232, y, 18, '#cfd8df', 'left'); box(292, y - 11, 120, 9, '#ffffff25'); box(292, y - 11, 120 * val, 9, val > .5 ? '#3ddc61' : val > .25 ? '#ffd23f' : '#ff3b30'); text(`${Math.round(val * 100)}%`, 448, y, 18, '#fff', 'right'); };
-        box(220, low - 136, 240, 70); bar('Tyre', 1 - b.wear, low - 114); bar('Bike', 1 - b.damage, low - 94); text(`lean ${Math.round(Math.abs(b.phi) * 57.3)}°`, 232, low - 74, 18, '#fff', 'left');
-        const me = (v.board || []).find(r => r.me), left = v.laps ? Math.max(0, v.laps * track.length - v.dist) : track.length - ((v.dist % track.length) + track.length) % track.length;
-        box(w - 590, 16, 240, 96); text(me ? `P${me.pos}` : 'Solo', w - 578, 66, 46, '#fff', 'left'); text(`${(left / 1000).toFixed(1)} km`, w - 362, 60, 34, '#ffd23f', 'right'); text(v.laps ? 'to finish' : 'left in lap', w - 362, 92, 18, '#cfd8df', 'right');
-        box(w - 510, low - 112, 170, 92); text(Math.round(b.v * 3.6), w - 356, low - 46, 76, '#fff', 'right'); text(`km/h   gear ${b.v < .5 ? 'N' : b.gear}`, w - 356, low - 28, 18, '#ffd23f', 'right');
-        h.save(); h.translate(w - 195, low - 165); h.scale(.82, .82); dial(b); h.restore();
-      } else { text(`${Math.round(b.v * 3.6)}`, w - 40, low - 40, 80, '#fff', 'right'); text(`gear ${b.gear}`, w - 40, low - 16, 22, '#fff', 'right'); }
+        course(14, 14, 90, 120, b, v.others);
+        (v.board || []).slice(0, 5).forEach((r, i) => { const y = 118 + i * 23; box(w - 200, y, 188, 21, r.me ? '#c25a00cc' : '#0b0f1488'); text(`${r.pos}  ${r.name}`, w - 192, y + 16, 15, '#fff', 'left', 500); text(r.gap, w - 18, y + 16, 15, '#fff', 'right'); });
+        box(12, low - 70, 250, 58);
+        const bar = (label, val, y) => { text(label, 20, y, 15, '#cfd8df', 'left'); box(58, y - 9, 70, 7, '#ffffff25'); box(58, y - 9, 70 * val, 7, val > .5 ? '#3ddc61' : val > .25 ? '#ffd23f' : '#ff3b30'); };
+        bar('Tyre', 1 - b.wear, low - 48); bar('Bike', 1 - b.damage, low - 26); text(`${Math.round(Math.abs(b.phi) * 57.3)}°`, 150, low - 34, 26);
+        [[`TC ${b.setup.tc}`, b.tcActive || b.setup.tc > 0], ['ABS', b.setup.abs], ['AID', v.assist]].forEach(([t, on], i) => text(t, 210, low - 50 + i * 17, 15, on ? '#bfeef5' : '#777'));
+        if (!v.pov) { h.save(); h.translate(w - 105, low - 105); h.scale(.5, .5); dial(b); h.restore(); }
+      } else if (!v.pov) { text(`${Math.round(b.v * 3.6)}`, w - 24, low - 30, 56, '#fff', 'right'); text(`gear ${b.gear}`, w - 24, low - 12, 17, '#fff', 'right'); }
     },
     hide() { h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, el.width, el.height); },
   };

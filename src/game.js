@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from '../vendor/HDRLoader.js';
+import { createPov } from './pov.js';
 import { Sky } from '../vendor/Sky.js';
 import { clouds } from './gfx.js';
 import { buildTrack, clamp, wrapAngle } from './track.js';
@@ -15,7 +16,7 @@ import { createHud, fmt } from './hud.js';
 const $ = id => document.getElementById(id), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('ctt.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('ctt.' + k, JSON.stringify(v)); } catch { /* storage unavailable */ } } };
 const CAREER = ['sportbike', 'supersport', 'superstock', 'superbike', 'senior'];
-const CAMERAS = ['chase', 'close chase', 'helmet', 'cockpit', 'Wide chase', 'Front', 'Side'];
+const CAMERAS = ['chase', 'close chase', 'POV', 'wide chase', 'front', 'side'];
 
 // ---------------------------------------------------------------- renderer
 const R = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
@@ -45,7 +46,7 @@ guide.frustumCulled = false; scene.add(guide);
 
 // ---------------------------------------------------------------- course and menu
 const data = await (await fetch('./data/course.json')).json();
-const track = buildTrack(data), world = createWorld(scene, track, data.origin), hud = createHud(track), stations = timingStations(track);
+const track = buildTrack(data), world = createWorld(scene, track, data.origin), hud = createHud(track), pov = createPov(R, scene, cam), stations = timingStations(track);
 const garage = await loadGarage();
 const bikes = [await garage.makeBike(0), await garage.makeBike(1)];
 const ghost = await garage.makeBike(0, true);
@@ -247,22 +248,22 @@ function cameraFor(b, visual, dt) {
   const slope = track.slopeAt(b.s), rh = track.headingAt(b.s), h = b.h + wrapAngle(rh - b.h) * .25, f = V(Math.sin(h), slope, -Math.cos(h)), g = visual.group;
   const shake = b.crash ? 0 : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00006 + b.susF * .25;
   g.updateMatrixWorld(true);
-  if (camera === 2 || camera === 3) {
-    cam.position.copy(g.localToWorld(camera === 2 ? V(S.hang * .1, 1.42 - S.tuck * .14, -.02 - S.tuck * .12) : V(0, 1.16, -.12)));
-    if (visual.baked) cam.position.copy(g.localToWorld(V(0, 1.28, -.68)));
-    look.copy(cam.position).addScaledVector(f, 20); look.y -= camera === 2 ? 1.8 : 2.2;
+  if (camera === 2) {
+    cam.position.copy(g.localToWorld(V(S.hang * .08, 1.2 - S.tuck * .07, -.3)));
+    look.copy(cam.position).addScaledVector(f, 20); look.y -= 1.5 + S.tuck * .3;
   } else {
     S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);
-    const [back0, up, side, ahead] = { 0: [3.9, 1.75, 0, 12], 1: [2.6, 1.4, 0, 12], 4: [7, 2.8, 0, 14], 5: [-4.2, 1.2, 0, 0], 6: [.2, 1.1, 3.6, 0] }[camera], back = back0 + S.lag;
+    const [back0, up, side, ahead] = { 0: [3.9, 1.75, 0, 12], 1: [2.6, 1.4, 0, 12], 3: [7, 2.8, 0, 14], 4: [-4.2, 1.2, 0, 0], 5: [.2, 1.1, 3.6, 0] }[camera], back = back0 + S.lag;
     cam.position.set(g.position.x, g.position.y, g.position.z).addScaledVector(f, -back); cam.position.y += up; cam.position.x -= Math.cos(h) * b.phi * .35; cam.position.z -= Math.sin(h) * b.phi * .35;
     cam.position.x += Math.cos(h) * side; cam.position.z += Math.sin(h) * side;
     const n = track.near(cam.position.x, cam.position.z, 30); if (n) cam.position.y = Math.max(cam.position.y, track.Y[n.i] + .9);
     look.copy(g.position).addScaledVector(f, ahead); look.y += .7;
   }
   cam.position.y += shake;
-  cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? 0 : b.phi * (camera === 2 || camera === 3 ? .65 : .22)); cam.lookAt(look);
-  cam.fov = (camera === 2 || camera === 3 ? 82 : 66) + b.v * .2; cam.updateProjectionMatrix();
-  visual.rider.visible = visual.helmet.visible = camera !== 3; visual.helmet.visible = camera < 2;
+  cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? 0 : b.phi * (camera === 2 ? .65 : .22)); cam.lookAt(look);
+  cam.fov = camera === 2 ? 70 + b.v * .12 : 66 + b.v * .2; cam.updateProjectionMatrix();
+  visual.group.visible = camera !== 2;
+  if (camera === 2) pov.update(b, g, { paint: document.getElementById('paint').value || '#c3121c', suit: document.getElementById('helmet').value || '#1746c9' }, b.crash ? 0 : b.phi * .15); else pov.hide();
 }
 function atmosphere(x, y, z, dt) {
   weatherLook(S.weather, y);
@@ -302,7 +303,7 @@ function drawHud() {
     const index = f.player.splits.length - 1, rows = f.board(index), lead = rows[0].t, at = rows.findIndex(r => r.r.me), from = clamp(at - 3, 0, Math.max(0, rows.length - 7));
     board = rows.slice(from, from + 7).map((r, i) => ({ me: r.r.me, pos: index < 0 ? '–' : r.t == null ? '·' : from + i + 1, name: `#${r.r.number} ${r.r.name}`, gap: index < 0 || r.t == null ? '' : r.t === lead ? fmt(r.t) : `+${(r.t - lead).toFixed(1)}` }));
   }
-  hud.draw({ mode: hudMode, bike: b, clock: S.clock, lapClock: S.clock - S.lapStart, lap: S.lap, laps: S.laps, dist: S.prog - S.startProg, board, split: S.split,
+  hud.draw({ pov: camera === 2, mode: hudMode, bike: b, clock: S.clock, lapClock: S.clock - S.lapStart, lap: S.lap, laps: S.laps, dist: S.prog - S.startProg, board, split: S.split,
     others: rivals.filter(r => r.group.visible).length ? f.riders.filter(r => !r.done && f.clock >= r.start) : [],
     corner: { here: track.whereAt(b.s), next: next.name, distance, speed: S.practice ? Math.round(speed * 3.6 / 5) * 5 : 0 },
     flash: S.flash, assist: $('assist').value === '1', fade: b.crash ? (S.crashT - 2) / 1.2 : 0,
@@ -312,7 +313,7 @@ function drawReplay(dt) {
   replay.t += dt; if (replay.t >= (S.rec.length - 1) * .05) replay.t = 0;
   const i = Math.floor(replay.t / .05), a = S.rec[i], v = S.visual;
   place(v, a.x, a.y, a.z, a.h, a.phi, track.slopeAt(a.s), a.pitch, a.s / .31); v.pose(clamp(a.phi * 1.3, -1, 1), .5);
-  v.rider.visible = v.helmet.visible = true; rivals.forEach(r => r.group.visible = false); ghost.group.visible = false; guide.count = 0;
+  v.group.visible = true; pov.hide(); rivals.forEach(r => r.group.visible = false); ghost.group.visible = false; guide.count = 0;
   // trackside television cameras every 180 m
   const post = Math.floor(a.s / 180) * 180 + 120, p = track.pos(post, (Math.floor(a.s / 180) % 2 ? 1 : -1) * (track.W[Math.floor(post / track.ds) % track.N] / 2 + .5));
   cam.position.set(p.x, p.y + 2.6, p.z); cam.up.set(0, 1, 0); cam.lookAt(a.x, a.y + .8, a.z);

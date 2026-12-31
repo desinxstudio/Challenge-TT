@@ -50,6 +50,7 @@ export async function loadGarage() {
       B.wheels[h].forEach(m => { const x = m.clone(); x.scale.setScalar(B.sc); w.add(x); });
       g.add(w); return w;
     });
+    paint.forEach(m => { m.clearcoat = .25; });
     const tail = new THREE.Mesh(new THREE.BoxGeometry(.09, .03, .02), new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff1a0a }));
     tail.position.set(0, .9, 1.01); g.add(tail);
     // paint choice recolours the blue accents only, so leathers and white bodywork stay true
