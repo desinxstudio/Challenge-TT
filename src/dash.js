@@ -69,14 +69,22 @@ export function drawGauge(h, cx, cy, R, b) {
   h.restore();
 }
 
-/** The cockpit cluster: a centred colour-TFT style screen, 512 x 256. */
+/** The cockpit cluster: a dark race TFT, 512 x 288. */
 export function drawDash(h, b) {
   const box = (x, y, w, ht, r, c) => { h.fillStyle = c; h.beginPath(); h.roundRect(x, y, w, ht, r); h.fill(); };
-  const text = (t, x, y, px, c = '#14201c') => { h.fillStyle = c; h.textAlign = 'center'; h.textBaseline = 'middle'; h.font = `700 ${px}px ${FONT}`; h.fillText(t, x, y); };
-  h.clearRect(0, 0, 512, 256); box(4, 4, 504, 248, 34, '#121316'); box(40, 48, 432, 180, 12, '#a9c0b6');
-  const lit = Math.round(b.rpm / b.c.redline * 24);
-  for (let i = 0; i < 24; i++) box(54 + i * 17, 60, 13, 24, 2, i < lit ? (i > 20 ? '#d6121c' : '#14201c') : '#8ea79c');
-  for (let i = 0; i < 7; i++) box(190 + i * 20, 18, 13, 14, 4, b.rpm > b.c.redline * (.8 + i * .025) ? '#ff2a2a' : '#4a1416');
-  text(String(Math.round(b.v * 3.6)), 220, 155, 118); text('km/h', 220, 213, 24);
-  text(b.v < .5 ? 'N' : String(b.gear), 405, 150, 100); text(b.tcActive ? 'TC!' : `TC ${b.setup.tc}`, 405, 212, 24); text(b.absActive ? 'ABS!' : 'ABS', 90, 212, 24);
+  const text = (t, x, y, px, c = '#fff', al = 'center') => { h.fillStyle = c; h.textAlign = al; h.textBaseline = 'middle'; h.font = `italic 700 ${px}px ${FONT}`; h.fillText(t, x, y); };
+  const revs = Math.min(1, b.rpm / b.c.redline), flash = revs > .95 && performance.now() % 120 < 60;
+  h.clearRect(0, 0, 512, 288); box(0, 0, 512, 288, 30, '#15171a'); box(14, 14, 484, 260, 16, flash ? '#3a0508' : '#04070a');
+  for (let i = 0; i < 36; i++) { // rising tachometer bar
+    const k = i / 36, ht = 20 + 40 * Math.min(1, k * 1.6);
+    box(30 + i * 12.6, 88 - ht, 9, ht, 2, k < revs ? (k > .88 ? '#ff2a2a' : k > .74 ? '#ffb000' : '#36e4f5') : '#17242b');
+  }
+  for (let n = 2; n <= 14; n += 2) text(n, 30 + n * 1000 / b.c.redline * 453, 103, 18, '#8fa3ad');
+  text(b.v < .5 ? 'N' : String(b.gear), 256, 180, 140, '#ffd23f');
+  text(String(Math.round(b.v * 3.6)), 190, 170, 92, '#fff', 'right'); text('km/h', 186, 224, 22, '#8fa3ad', 'right');
+  const t = Math.max(0, b.lapClock || 0);
+  text(`${t / 60 | 0}:${(t % 60).toFixed(1).padStart(4, '0')}`, 480, 140, 44, '#fff', 'right'); text('LAP', 480, 112, 18, '#8fa3ad', 'right');
+  text(`${Math.round(Math.abs(b.phi) * 57.3)}°`, 480, 200, 48, '#36e4f5', 'right'); text('LEAN', 480, 171, 18, '#8fa3ad', 'right');
+  [[`TC ${b.setup.tc}`, b.tcActive], ['ABS', b.absActive], [`${Math.round(b.temp)}°C`, b.temp > 105], [`FUEL ${Math.round(b.fuel)}L`, b.fuel < 4]]
+    .forEach(([label, on], i) => { box(30 + i * 115, 238, 105, 30, 6, on ? '#ffb000' : '#14222a'); text(label, 82 + i * 115, 254, 22, on ? '#111' : '#bfeef5'); });
 }

@@ -68,7 +68,7 @@ export function createHud(track) {
         bar('Tyre', 1 - b.wear, low - 48); bar('Bike', 1 - b.damage, low - 26); text(`${Math.round(Math.abs(b.phi) * 57.3)}°`, 150, low - 34, 26);
         [[`TC ${b.setup.tc}`, b.tcActive || b.setup.tc > 0], ['ABS', b.setup.abs], ['AID', v.assist]].forEach(([t, on], i) => text(t, 210, low - 50 + i * 17, 15, on ? '#bfeef5' : '#777'));
       }
-      { // speedometer, bottom right
+      if (!v.pov) { // speedometer, bottom right (the cockpit has its own cluster)
         const R = v.mode === 0 ? 66 : 54, gw = R * 3.5, gh = R * 2.34, x = w - gw - 12, y = low - gh - 12;
         drawGauge(h, x + gw / 2, y + gh / 2, R, b);
       }

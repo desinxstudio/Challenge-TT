@@ -50,7 +50,7 @@ export function createAudio() {
     update(b, { water = 0 } = {}) {
       const revs = Math.min(1, b.rpm / b.c.redline); thr = b.thr;
       smooth += (revs - smooth) * .25; // no zipper jumps on gear changes
-      hz += (pitchFor(b, revs) - hz) * .25;
+      hz += (pitchFor(b, revs) * (1 + (b.blip || 0) * 1.3) - hz) * .25; // throttle blip on each downshift
       const running = smoothstep(115, 230, hz), mid = smoothstep(500, 540, hz), high = smoothstep(580, 620, hz), on = smoothstep(.05, .45, thr);
       const level = { idle: 1 - running, low: running * (1 - mid) * (.35 + .65 * on), mid: running * mid * (1 - high) * on,
         high: running * high * on,
@@ -59,7 +59,7 @@ export function createAudio() {
         set(k.g.gain, Math.sqrt(level[name])); // equal-power crossfade
         set(k.src.playbackRate, Math.min(2.4, Math.max(.4, hz / k.hz)));
       }
-      set(bus.gain, (.9 + thr * .6 + smooth * .3) * (b.cut > 0 ? .55 : 1));
+      set(bus.gain, (.9 + thr * .6 + smooth * .3) * (b.cut > 0 ? .55 : 1) * (revs > .985 && performance.now() % 70 < 30 ? .45 : 1));
       set(intake.f.frequency, 120 + hz * .6); set(intake.g.gain, on * revs * .09); // airbox roar under load
       const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .05); // kept low so it does not mask the high notes
       set(road.g.gain, b.air > 0 ? 0 : Math.min(.07, v * .07) * (Math.abs(b.d) > 4 ? 2 : 1));
