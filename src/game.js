@@ -276,7 +276,8 @@ function cameraFor(b, visual, dt) {
   cam.position.y += shake;
   cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? Math.sin(S.crashT * 11) * .5 * Math.exp(-S.crashT * 2) : b.phi * (view === 2 ? .65 : .22)); cam.lookAt(look);
   cam.fov = view === 2 ? 70 + b.v * .12 : 66 + b.v * .24; cam.updateProjectionMatrix();
-  visual.group.visible = camera !== 2;
+  visual.group.visible = view !== 2;
+  S.view = view;
   if (view === 2) pov.update(b, g, { paint: document.getElementById('paint').value || '#c3121c', suit: document.getElementById('helmet').value || '#1746c9' }, b.crash ? 0 : b.phi * .15); else pov.hide();
 }
 function atmosphere(x, y, z, dt) {
