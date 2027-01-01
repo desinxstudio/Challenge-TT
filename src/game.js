@@ -281,6 +281,9 @@ function cameraFor(b, visual, dt) {
     const n = track.near(cam.position.x, cam.position.z, 30); if (n) cam.position.y = Math.max(cam.position.y, track.Y[n.i] + .9);
     look.copy(g.position).addScaledVector(f, ahead); look.y += .25;
   }
+  if (b.crash) { // pull back and keep the fallen bike in the middle of the picture
+    cam.position.copy(g.position).addScaledVector(f, -5.5); cam.position.y += 2.2; look.copy(g.position); look.y += .4;
+  }
   cam.position.y += shake;
   cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? Math.sin(S.crashT * 11) * .5 * Math.exp(-S.crashT * 2) : b.phi * (view === 2 ? .65 : .22)); cam.lookAt(look);
   cam.fov = view === 2 ? 70 + b.v * .12 : 66 + b.v * .24; cam.updateProjectionMatrix();
@@ -361,7 +364,7 @@ R.setAnimationLoop(now => {
     if (S.finishing > 0 && (S.finishing -= dt) <= 0 && !S.done) result();
     S.hang += (clamp(b.phi * 1.3, -1, 1) * Math.min(1, b.v / 15) - S.hang) * Math.min(1, dt * 3.2);
     S.tuck += ((inp.tuck ? 1 : inp.brake ? 0 : .35 + Math.min(.55, b.v / 110)) - S.tuck) * Math.min(1, dt * 4);
-    S.wheel += b.v * dt / .31;
+    S.wheel += Math.min(b.v / .31, 19) * dt; // capped so the spokes never appear to stop or run backwards
     S.recT += dt; while (S.recT >= .05 && S.clock > 0 && !S.done) { S.recT -= .05; if (S.rec.length < 40000) S.rec.push({ t: S.clock, s: b.s, d: b.d, x: b.x, y: b.y, z: b.z, h: b.h, phi: b.phi, pitch: b.pitch }); }
     if (!S.done) audio.update(b, { water: WEATHER[S.weather].water });
   } else if (pad) input();
@@ -372,6 +375,7 @@ R.setAnimationLoop(now => {
     if (b.crash.type === 'lowside') roll = side * Math.min(1.45, Math.abs(b.crash.phi) + t * 3);
     else { roll = moving ? side * S.spin : side * 1.45; hop = Math.abs(Math.sin(t * 6)) * Math.min(1.8, b.crash.v * .05) * Math.exp(-t * .8); }
   }
+  if (b.crash) hop += Math.abs(Math.sin(roll)) * .36;
   place(v, b.x, b.y - (b.susF + b.susR) * .3 + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .5, S.wheel);
   v.pose(S.hang, S.tuck); v.brake(b.bf > .1 || b.br > .1);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
