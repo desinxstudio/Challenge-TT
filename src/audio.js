@@ -1,11 +1,14 @@
-// Engine: loops cut from the supplied Lexus LFA recording (vendor/lfa_*.wav), each pitch-flattened so it
-// can be replayed at any revs. Other sounds are synthesised.
-const LOOPS = { idle: 87.1, coast: 449.4, low: 516.7, mid: 567.7 }; // firing frequency inside each loop, Hz
-// The LFA's scream sits between about 450 and 750 Hz in the recording, so the game stays up there
-// for most of the rev range and only drops away near idle.
-const IDLE_HZ = 92, SCREAM_HZ = 430, TOP_HZ = 790, IDLE_REVS = .124, SCREAM_REVS = .35;
-const pitchFor = r => r < SCREAM_REVS ? IDLE_HZ + Math.max(0, r - IDLE_REVS) / (SCREAM_REVS - IDLE_REVS) * (SCREAM_HZ - IDLE_HZ)
-  : SCREAM_HZ + (r - SCREAM_REVS) / (1 - SCREAM_REVS) * (TOP_HZ - SCREAM_HZ);
+// Engine: loops cut from the supplied Lexus LFA recordings (vendor/lfa_*.wav), each pitch-flattened so it
+// can be replayed at any revs. The on-throttle pull and gear change come from the acceleration recording. Other sounds are synthesised.
+const LOOPS = { idle: 87.1, coast: 449.4, low: 486.7, mid: 510.9, high: 610.3 }; // firing frequency inside each loop, Hz
+// Pitch follows the acceleration recording: first gear climbs from about 390 Hz to 690 Hz, and every
+// later gear drops to about 455 Hz at the change and climbs back to 690 Hz, whatever the bike's own ratios are.
+const IDLE_HZ = 92, FIRST_HZ = 390, DROP_HZ = 455, TOP_HZ = 690, IDLE_REVS = .124, TOP_REVS = .96;
+function pitchFor(b, revs) {
+  const g = b.gear, from = g > 1 ? TOP_REVS * b.c.ratios[g - 1] / b.c.ratios[g - 2] : .35, low = g > 1 ? DROP_HZ : FIRST_HZ;
+  return revs < from ? IDLE_HZ + Math.max(0, revs - IDLE_REVS) / (from - IDLE_REVS) * (low - IDLE_HZ)
+    : low + (revs - from) / (TOP_REVS - from) * (TOP_HZ - low);
+}
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function createAudio() {
   const ac = new AudioContext(), master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination);
@@ -33,8 +36,8 @@ export function createAudio() {
     load(name).then(buf => { src.buffer = buf; src.start(); });
     engine[name] = { src, g, hz };
   }
-  const startUp = load('start');
-  let smooth = IDLE_REVS;
+  const startUp = load('start'), gearChange = load('shift');
+  let smooth = IDLE_REVS, hz = IDLE_HZ, thr = 0;
   return {
     resume: () => ac.resume(),
     mute: () => set(master.gain, master.gain.value > .1 ? 0 : .5),
@@ -42,13 +45,15 @@ export function createAudio() {
     /** The start-up flare from the recording, once per session. */
     start() { startUp.then(buf => { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = .6; s.connect(g).connect(master); s.start(); }); },
     beep: (go) => hit(go ? 1200 : 700, .35, go ? .6 : .15, 'square'),
-    event(name) { if (name === 'shift') thud(.25, 1800); if (name === 'land') { thud(.9, 260); hit(60, .6, .3); } if (name === 'scrape') thud(.5, 3000); if (name === 'crash') { thud(1.4, 1200); hit(48, .9, .7); } },
+    event(name) { if (name === 'shift' && thr > .5) gearChange.then(buf => { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = .7; s.connect(g).connect(master); s.start(); });
+      else if (name === 'shift') thud(.2, 1800); if (name === 'land') { thud(.9, 260); hit(60, .6, .3); } if (name === 'scrape') thud(.5, 3000); if (name === 'crash') { thud(1.4, 1200); hit(48, .9, .7); } },
     update(b, { water = 0 } = {}) {
-      const revs = Math.min(1, b.rpm / b.c.redline), thr = b.thr;
+      const revs = Math.min(1, b.rpm / b.c.redline); thr = b.thr;
       smooth += (revs - smooth) * .25; // no zipper jumps on gear changes
-      const hz = pitchFor(smooth);
-      const running = smoothstep(115, 230, hz), mid = smoothstep(500, 580, hz), on = smoothstep(.05, .45, thr);
-      const level = { idle: 1 - running, low: running * (1 - mid) * (.35 + .65 * on), mid: running * mid * on,
+      hz += (pitchFor(b, revs) - hz) * .25;
+      const running = smoothstep(115, 230, hz), mid = smoothstep(500, 540, hz), high = smoothstep(580, 620, hz), on = smoothstep(.05, .45, thr);
+      const level = { idle: 1 - running, low: running * (1 - mid) * (.35 + .65 * on), mid: running * mid * (1 - high) * on,
+        high: running * high * on,
         coast: running * mid * (1 - on) };
       for (const [name, k] of Object.entries(engine)) {
         set(k.g.gain, Math.sqrt(level[name])); // equal-power crossfade
