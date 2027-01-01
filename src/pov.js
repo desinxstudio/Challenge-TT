@@ -1,109 +1,135 @@
-// First-person cockpit fixed to the camera, built from vendor/cockpit.glb. Camera space: x right, y up, -z forward.
+// First-person cockpit, modelled in code. Every part is placed in "reference pixels" (a 526 x 296 frame)
+// at a chosen depth, so the composition on screen is the same at any resolution. Camera space: -z forward.
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
-import { tint } from './bike.js';
-import { drawDash } from './dash.js';
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const accent = { value: new THREE.Color(0xc3121c) };
-function paint(m, glove = false) {
-  m.roughness = Math.max(m.roughness, .38); m.metalness = Math.min(m.metalness, .5);
-  m.onBeforeCompile = s => { s.uniforms.accent = accent; s.fragmentShader = 'uniform vec3 accent;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + (glove
-    ? 'float l = dot(diffuseColor.rgb, vec3(.33)); diffuseColor.rgb = mix(vec3(.012) + l * .5, accent, smoothstep(.13, .22, l) * .8);'
-    : 'diffuseColor.rgb = mix(diffuseColor.rgb, accent * (.55 + diffuseColor.b * 1.6), smoothstep(.02, .12, diffuseColor.b - diffuseColor.r * 1.4));')); };
-  m.customProgramCacheKey = () => 'livery' + glove;
-  return m;
-}
-// Split a mesh's triangles into material groups: pick(a, b, c) returns the group number, or -1 to drop the triangle.
-function regroup(mesh, count, pick) {
-  const idx = mesh.geometry.index.array, parts = Array.from({ length: count }, () => []);
-  for (let t = 0; t < idx.length; t += 3) { const k = pick(idx[t], idx[t + 1], idx[t + 2]); if (k >= 0) parts[k].push(idx[t], idx[t + 1], idx[t + 2]); }
-  mesh.geometry.setIndex(parts.flat()); mesh.geometry.clearGroups();
-  let start = 0; parts.forEach((p, k) => { mesh.geometry.addGroup(start, p.length, k); start += p.length; });
-}
-const WIDE = 1.32; // the cockpit is stretched sideways, evenly about the centre line
-// Rider's eye in the model's own coordinates (nose along +z), and the model-to-metres scale.
-const EYE = { y: .695, z: -.21 }, K = 1.1;
-const at = (x, y, z) => V(x * K, (y - EYE.y) * K, -(z - EYE.z) * K); // x is already in camera sense
-// The rider from vendor/Rider.glb, cut down to arms and gloves, with each arm bent to reach its grip.
-function addArms(root, rider, grip) {
-  rider.rotation.y = Math.PI; rider.updateMatrixWorld(true);
-  const bone = n => rider.getObjectByName(n), pos = o => o.getWorldPosition(new THREE.Vector3());
-  rider.traverse(o => {
-    if (!o.isSkinnedMesh) return; o.frustumCulled = false;
-    const j = o.geometry.attributes.skinIndex, w = o.geometry.attributes.skinWeight;
-    const part = i => { let best = 0; for (let k = 1; k < 4; k++) if (w.getComponent(i, k) > w.getComponent(i, best)) best = k;
-      const name = o.skeleton.bones[j.getComponent(i, best)].name; return /Hand/.test(name) ? 1 : /Arm/.test(name) ? 0 : -1; };
-    const original = o.material; tint(o, accent); const leathers = o.material, glove = paint(original.clone(), true);
-    regroup(o, 2, (a, b, c) => { const p = [part(a), part(b), part(c)]; return p.includes(-1) ? -1 : Math.max(...p); });
-    o.material = [leathers, glove];
-  });
-  const mid = pos(bone('LeftArm')).add(pos(bone('RightArm'))).multiplyScalar(.5);
-  rider.position.add(V(0, -.30, -.02).sub(mid)); rider.updateMatrixWorld(true);
-  const aim = (b, from, to) => { // turn bone b so that the direction "from" becomes "to"
-    const q = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize()).multiply(b.getWorldQuaternion(new THREE.Quaternion()));
-    b.quaternion.copy(b.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q)); rider.updateMatrixWorld(true);
-  };
-  for (const [side, s] of [['Left', -1], ['Right', 1]]) {
-    const up = bone(side + 'Arm'), fore = bone(side + 'ForeArm'), hand = bone(side + 'Hand');
-    const a = pos(up), l1 = a.distanceTo(pos(fore)), l2 = pos(fore).distanceTo(pos(hand));
-    const target = grip(s).add(V(0, .035, .065)), dir = target.clone().sub(a), d = Math.min(dir.length(), (l1 + l2) * .999); dir.normalize();
-    const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), pole = V(s, -.35, 0); pole.addScaledVector(dir, -pole.dot(dir)).normalize();
-    const elbow = a.clone().addScaledVector(dir, x).addScaledVector(pole, Math.sqrt(Math.max(0, l1 * l1 - x * x)));
-    aim(up, pos(fore).sub(a), elbow.clone().sub(a));
-    aim(fore, pos(hand).sub(pos(fore)), target.clone().sub(pos(fore)));
-    const tip = () => V(0, 1, 0).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion())); // the hand bone runs along its +y
-    aim(hand, tip(), V(-s * .45, -.4, -1));
-    hand.rotateY(-s * 1.4); rider.updateMatrixWorld(true);
-  }
-  root.add(rider);
-}
+const T = Math.tan(36 * Math.PI / 180); // design field of view: 72 degrees
 export function createPov(R, scene, cam) {
   const root = new THREE.Group(); cam.add(root); scene.add(cam); root.visible = false;
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0xbfd8ea, roughness: .05, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide });
-  new GLTFLoader().load('./vendor/cockpit.glb', ({ scene: m }) => {
-    m.scale.set(K * WIDE, K, K); m.rotation.y = Math.PI; m.position.copy(at(0, 0, 0));
-    m.traverse(o => {
-      o.frustumCulled = false; if (!o.isMesh) return;
-      const p = o.geometry.attributes.position;
-      // windscreen: everything in the nose that stands above the fairing's top edge
-      regroup(o, 2, (a, b, c) => { const y = (p.getY(a) + p.getY(b) + p.getY(c)) / 3, z = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3; return z > .3 && y > .458 - (z - .33) * .42 ? 1 : 0; });
-      const gloss = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(gloss, o.material);
-      gloss.defines = { STANDARD: '', PHYSICAL: '' }; gloss.clearcoat = 1; gloss.clearcoatRoughness = .05; gloss.envMapIntensity = 1.4;
-      paint(gloss); gloss.roughness = .24; o.material = [gloss, glass];
-    });
-    root.add(m);
-  });
-  const rim = new THREE.CatmullRomCurve3([[-.145, .47, .33], [-.115, .533, .362], [-.06, .562, .382], [0, .57, .39], [.06, .562, .382], [.115, .533, .362], [.145, .47, .33]].map(([x, y, z]) => at(x * WIDE, y, z)));
-  const edge = new THREE.Mesh(new THREE.TubeGeometry(rim, 48, .0025, 8), new THREE.MeshBasicMaterial({ color: 0xdfefff })); edge.frustumCulled = false; root.add(edge);
-  new GLTFLoader().load('./vendor/Rider.glb', ({ scene: rider }) => {
-    addArms(root, rider, s => at(s * .255 * WIDE, .345, .25));
-  });
-  // silver fork caps with blue adjusters, and the steering-stem nut, mirrored about the centre line
-  const silver = new THREE.MeshStandardMaterial({ color: 0xd5d9dd, roughness: .3, metalness: .85 }), blue = new THREE.MeshStandardMaterial({ color: 0x2b78c8, roughness: .3, metalness: .6 });
-  const disc = (r, h2, mat, x, y, z, sides = 32) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h2, sides), mat); m.position.copy(at(x, y, z)); m.rotation.x = .45; m.frustumCulled = false; root.add(m); };
-  for (const x of [-.103, .103]) { disc(.023, .014, silver, x * WIDE / 1.32, .366, .27); disc(.011, .022, blue, x * WIDE / 1.32, .37, .27, 12); }
-  disc(.024, .014, silver, 0, .355, .245); disc(.013, .024, silver, 0, .36, .245, 6);
-  // levers, mirrors and bar ends
-  const alloy = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: .25, metalness: .9 });
-  const shell = new THREE.MeshPhysicalMaterial({ color: 0x0b0c0e, roughness: .2, clearcoat: 1 }), mirror = new THREE.MeshStandardMaterial({ color: 0xaebfd0, roughness: .03, metalness: 1 });
-  const add = (geo, mat, p) => { const m = new THREE.Mesh(geo, mat); m.position.copy(p); m.frustumCulled = false; root.add(m); return m; };
-  const rod = (r, ...p) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map(q => at(...q))), 20, r, 10), alloy, V(0, 0, 0));
-  for (const s of [-1, 1]) {
-    rod(.006, [s * .17, .36, .29], [s * .24, .358, .33], [s * .32, .345, .315]);
-    rod(.007, [s * .2, .47, .33], [s * .27, .5, .34]);
-    add(new THREE.SphereGeometry(.035, 24, 16), shell, at(s * .31, .515, .34)).scale.set(1.5, .75, .6);
-    add(new THREE.CircleGeometry(.027, 24), mirror, at(s * .31, .515, .315)).scale.set(1.5, .75, 1);
+  const P = (x, y, d) => new THREE.Vector3((x - 263) / 148 * d * T, (148 - y) / 148 * d * T, -d);
+  const S = (px, d) => px / 148 * d * T; // pixel length to metres
+  const phys = (color, roughness, metalness = 0, extra = {}) => new THREE.MeshPhysicalMaterial({ color, roughness, metalness, ...extra });
+  const carbonCanvas = document.createElement('canvas'); carbonCanvas.width = carbonCanvas.height = 32;
+  { const h = carbonCanvas.getContext('2d'); for (let i = 0; i < 16; i++) { const x = i % 4, y = i / 4 | 0; h.fillStyle = (x + y) % 2 ? '#2a2d33' : '#0d0e11'; h.fillRect(x * 8, y * 8, 8, 8); } }
+  const weave = new THREE.CanvasTexture(carbonCanvas); weave.wrapS = weave.wrapT = THREE.RepeatWrapping; weave.repeat.set(55, 55); weave.colorSpace = THREE.SRGBColorSpace;
+  const paint = phys(0x1238c8, .22, .55, { clearcoat: 1, clearcoatRoughness: .06 });
+  const carbon = phys(0xffffff, .3, .3, { map: weave, clearcoat: 1, clearcoatRoughness: .1 });
+  const black = phys(0x0b0c0e, .45, .2), rubber = phys(0x090909, .85), leather = phys(0x101114, .5, 0, { clearcoat: .35, clearcoatRoughness: .35 });
+  const armour = phys(0x17191d, .25, .35, { clearcoat: 1 }), alloy = phys(0x9ba1aa, .48, .85), gold = phys(0xd9a43a, .24, 1), red = phys(0xc8141c, .3, 0, { clearcoat: 1 });
+  const chrome = phys(0xb7c6da, .02, 1), glass = phys(0x18232f, .04, .4, { transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide });
+
+  const add = (geo, mat, parent = root) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; parent.add(m); return m; };
+  // a bevelled panel from an outline in reference pixels
+  const panel = (pts, d, mat, { thick = .012, bevel = .008, parent = root, sharp = false } = {}) => {
+    const s = new THREE.Shape(), q = pts.map(([x, y]) => P(x, y, d));
+    if (sharp) q.forEach((a, i) => s[i ? 'lineTo' : 'moveTo'](a.x, a.y));
+    else {
+    s.moveTo((q[0].x + q.at(-1).x) / 2, (q[0].y + q.at(-1).y) / 2);
+    q.forEach((a, i) => { const b = q[(i + 1) % q.length]; s.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2); });
+    }
+    const m = add(new THREE.ExtrudeGeometry(s, { depth: thick, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 16 }), mat, parent);
+    m.position.z = -d - thick; return m;
+  };
+  const both = pts => pts.map(([x, y]) => [526 - x, y]).reverse();
+  // a rounded limb from a to b, radius r0 to r1 (pixels)
+  const limb = (a, b, r0, r1, mat, parent = root) => {
+    const p = P(...a), q = P(...b), v = q.clone().sub(p), ra = S(r0, a[2]), rb = S(r1, b[2]);
+    const m = add(new THREE.CylinderGeometry(rb, ra, v.length(), 20, 1, true), mat, parent);
+    m.position.copy(p).addScaledVector(v, .5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize());
+    for (const [c, r] of [[p, ra], [q, rb]]) add(new THREE.SphereGeometry(r, 20, 14), mat, parent).position.copy(c);
+  };
+  const disc = (x, y, d, r, h, mat, sides = 40, parent = root) => { const m = add(new THREE.CylinderGeometry(S(r, d), S(r * 1.06, d), h, sides), mat, parent); m.position.copy(P(x, y, d)); m.rotation.x = .95; return m; };
+
+  // ---- windscreen, fairing, mirrors (fixed to the frame)
+  panel([[160, 222], [184, 192], [222, 168], [263, 161], [304, 168], [342, 192], [366, 222], [263, 236]], .86, glass, { thick: .001, bevel: .001 });
+  const rim = new THREE.CatmullRomCurve3([[160, 222], [186, 191], [223, 169], [263, 162], [303, 169], [340, 191], [366, 222]].map(([x, y]) => P(x, y, .855)));
+  add(new THREE.TubeGeometry(rim, 60, .0028, 8), black);
+  const side = [[126, 199], [158, 206], [188, 207], [212, 226], [218, 262], [200, 300], [178, 262], [172, 232], [148, 216]];
+  const cowl = [[170, 214], [263, 196], [356, 214], [340, 250], [186, 250]];
+  panel(cowl, .82, black);
+  for (const pts of [side, both(side)]) { panel(pts, .78, paint, { thick: .016, bevel: .006, sharp: true }); }
+  for (const s of [-1, 1]) limb([263 + s * 116, 207, .755], [263 + s * 62, 226, .755], 1.6, 2.4, black); // panel seam
+  const mirror = [[86, 158], [112, 154], [146, 163], [156, 178], [142, 187], [108, 184], [90, 173]];
+  for (const [pts, x0, x1] of [[mirror, 146, 176], [both(mirror), 380, 350]]) {
+    panel(pts, .74, paint, { thick: .016, bevel: .012 });
+    const cx = pts.reduce((a, p) => a + p[0], 0) / 7, cy = pts.reduce((a, p) => a + p[1], 0) / 7;
+    panel(pts.map(([x, y]) => [cx + (x - cx) * .82, cy + (y - cy) * .74]), .705, chrome, { thick: .002, bevel: .003 });
+    limb([x0, 180, .75], [x1, 212, .79], 4.5, 7, black);
   }
-  const c = document.createElement('canvas'); c.width = 512; c.height = 288; const h = c.getContext('2d');
+
+  // ---- instrument panel
+  panel([[213, 189], [263, 185], [313, 189], [310, 228], [263, 232], [216, 228]], .73, black, { thick: .014, bevel: .006 });
+  const c = document.createElement('canvas'); c.width = 512; c.height = 220; const h = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const dash = new THREE.Mesh(new THREE.PlaneGeometry(.25, .141), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthTest: false }));
-  dash.position.copy(at(0, .41, .31)); dash.lookAt(0, 0, 0); dash.renderOrder = 10; dash.frustumCulled = false; root.add(dash);
+  add(new THREE.PlaneGeometry(S(90, .7), S(38.7, .7)), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })).position.copy(P(263, 208, .7));
+
+  // ---- front end: everything here turns with the handlebars
+  const front = new THREE.Group(); root.add(front);
+  panel([[194, 240], [222, 232], [246, 236], [263, 230], [280, 236], [304, 232], [332, 240], [322, 256], [284, 252], [263, 262], [242, 252], [204, 256]], .66, alloy, { parent: front });
+  for (const x of [209, 317]) {
+    disc(x, 236, .63, 15, .03, gold, 40, front); disc(x, 232, .61, 10, .014, black, 40, front);
+    disc(x, 230, .6, 7, .018, gold, 6, front); disc(x, 228, .588, 2.5, .016, alloy, 12, front);
+  }
+  disc(263, 246, .625, 12, .018, black, 40, front); disc(263, 243, .61, 8, .018, alloy, 6, front);
+  for (const x of [240, 286]) disc(x, 246, .63, 3.5, .01, black, 12, front);
+  const grips = {};
+  for (const s of [-1, 1]) { // -1 left, +1 right
+    const X = x => 263 + s * x;
+    limb([X(62), 238, .64], [X(148), 262, .6], 6, 6, alloy, front);
+    limb([X(100), 249, .625], [X(156), 265, .595], 11, 11.5, rubber, front);
+    limb([X(156), 265, .595], [X(166), 268, .59], 8, 8, alloy, front); // bar end
+    panel([[X(70), 228], [X(96), 230], [X(98), 254], [X(72), 252]], .625, black, { thick: .025, parent: front }); // switch block
+    disc(X(84), 236, .588, 4, .012, s > 0 ? red : alloy, 16, front); disc(X(84), 246, .59, 3, .01, s > 0 ? alloy : red, 12, front);
+    // brake and clutch levers pivot at the perch
+    const pivot = new THREE.Group(); pivot.position.copy(P(X(82), 226, .66)); front.add(pivot);
+    const arm = new THREE.CatmullRomCurve3([P(X(82), 226, .66), P(X(112), 228, .665), P(X(142), 239, .65), P(X(164), 249, .64)].map(v => v.sub(pivot.position)));
+    add(new THREE.TubeGeometry(arm, 32, S(3.2, .65), 10), black, pivot);
+    add(new THREE.SphereGeometry(S(4.2, .65), 16, 12), black, pivot).position.copy(arm.getPoint(1));
+    limb([X(74), 224, .66], [X(94), 228, .66], 6, 5, black, front);
+    // glove: cuff, palm, four fingers over the grip, thumb underneath, knuckle armour
+    const hand = new THREE.Group(); front.add(hand); grips[s] = { pivot, hand };
+    limb([X(147), 286, .54], [X(124), 266, .57], 19, 20, leather, hand);
+    for (let i = 0; i < 4; i++) {
+      const x = 104 + i * 13, y = 250 + i * 4;
+      limb([X(x + 10), y + 14, .565], [X(x), y - 2, .565], 8.5, 7.2, leather, hand);
+      limb([X(x), y - 2, .565], [X(x - 6), y - 7, .615], 7.2, 5.6, leather, hand);
+      add(new THREE.SphereGeometry(S(6, .545), 18, 12), armour, hand).position.copy(P(X(x + 2), y + 1, .549));
+    }
+    limb([X(128), 276, .57], [X(100), 265, .6], 9, 6.5, leather, hand);
+    limb([X(100), 265, .6], [X(88), 257, .62], 6.5, 5, leather, hand);
+    // wrist strap, sleeve and shoulder-side armour
+    limb([X(146), 285, .54], [X(156), 293, .53], 22, 23, armour, hand);
+    limb([X(154), 292, .535], [X(200), 332, .48], 23, 33, leather, hand);
+    limb([X(160), 290, .515], [X(190), 315, .485], 6, 8, paint, hand);
+  }
+
+  // ---- tank and airbox cover
+  panel([[182, 300], [200, 272], [232, 259], [263, 256], [294, 259], [326, 272], [344, 300], [350, 345], [176, 345]], .6, paint, { thick: .02, bevel: .022 });
+  panel([[222, 300], [234, 272], [263, 265], [292, 272], [304, 300], [300, 345], [226, 345]], .555, carbon, { thick: .008, bevel: .01 });
+  disc(263, 286, .52, 15, .012, black); disc(263, 285, .51, 9, .01, alloy, 6);
+  const fill = new THREE.PointLight(0xbfd4ff, .35, 2.5); fill.position.set(0, .25, -.15); root.add(fill);
+
+  function dash(b) {
+    const text = (t, x, y, px, col = '#fff') => { h.fillStyle = col; h.font = `italic 700 ${px}px 'Barlow Condensed', sans-serif`; h.textAlign = 'center'; h.textBaseline = 'middle'; h.fillText(t, x, y); };
+    h.fillStyle = '#05070b'; h.fillRect(0, 0, 512, 220);
+    const A = Math.PI * .75, W = Math.PI * 1.5, revs = Math.min(1, b.rpm / b.c.redline);
+    const arc = (a, z, col, w) => { h.strokeStyle = col; h.lineWidth = w; h.beginPath(); h.arc(120, 114, 92, a, z); h.stroke(); };
+    arc(A, A + W, '#dfe6ee', 4); arc(A + W * .82, A + W, '#ff2a2a', 14);
+    for (let i = 0; i <= 14; i++) { const a = A + W * i / 14; text(i, 120 + Math.cos(a) * 70, 114 + Math.sin(a) * 70, 20); }
+    h.strokeStyle = '#ff3b30'; h.lineWidth = 7; h.beginPath(); h.moveTo(120, 114); h.lineTo(120 + Math.cos(A + W * revs) * 86, 114 + Math.sin(A + W * revs) * 86); h.stroke();
+    text(b.v < .5 ? 'N' : b.gear, 120, 162, 48, '#ffd23f');
+    text(Math.round(b.v * 3.6), 370, 78, 112); text('km/h', 370, 140, 30, '#9fb0bc');
+    text(`TC ${b.setup.tc}`, 290, 190, 28, b.tcActive ? '#ffb000' : '#36e4f5'); text('ABS', 370, 190, 28, b.absActive ? '#ffb000' : '#36e4f5');
+    text(`${Math.round(Math.abs(b.phi) * 57.3)}°`, 452, 190, 28);
+    tex.needsUpdate = true;
+  }
   return {
     update(b, bike, colour, lean) {
-      root.visible = true; root.position.y = .075; accent.value.set(colour.paint); root.rotation.z = lean;
-      // the front end turns with the bars and dives under braking
-      root.rotation.y = -Math.max(-.08, Math.min(.08, b.delta * .8)); root.rotation.x = (b.susF - b.susR) * .25;
-      drawDash(h, b); tex.needsUpdate = true;
+      root.visible = true; paint.color.set(colour.paint);
+      const k = Math.tan(cam.fov * Math.PI / 360) / T; root.scale.set(k, k, 1); root.rotation.z = lean;
+      front.rotation.y = -Math.max(-.07, Math.min(.07, b.delta * .8));
+      front.position.y = (b.susF || 0) * .12;
+      grips[1].pivot.rotation.y = -b.bf * .16; grips[-1].pivot.rotation.y = b.cut > 0 ? .16 : 0; // brake and clutch
+      grips[1].hand.position.y = -b.thr * .006; // wrist rolls on with the throttle
+      dash(b);
     },
     hide() { root.visible = false; },
   };

@@ -6,7 +6,7 @@ export function createFx(R) {
     vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader: `uniform sampler2D map;uniform float speed,pov;varying vec2 v;
 void main(){vec2 d=v-vec2(.5,.56);float k=speed*.12*smoothstep(.14,.6,length(d*vec2(1.3,1.)));
-k*=1.-pov*(1.-smoothstep(.32,.52,v.y))*(1.-smoothstep(.26,.42,abs(v.x-.5)));
+k*=1.-pov*(1.-smoothstep(.46,.6,v.y))*(1.-smoothstep(.36,.47,abs(v.x-.5)));
 vec3 c=vec3(0.),glow=vec3(0.);for(int i=0;i<10;i++)c+=min(texture2D(map,v-d*k*float(i)/9.).rgb,vec3(4.));c/=10.;
 for(int i=0;i<12;i++){float a=float(i)*.5236;glow+=clamp(texture2D(map,v+vec2(cos(a),sin(a)*1.7)*.012).rgb-1.6,0.,2.4);}
 c+=glow*.09;float l=dot(c,vec3(.21,.72,.07));c=max(mix(vec3(l),c,1.18),0.);c=pow(c/.18,vec3(1.06))*.18;c*=1.-.4*dot(d,d);

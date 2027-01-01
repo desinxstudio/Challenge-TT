@@ -60,7 +60,7 @@ export function createHud(track) {
       if (v.split) text(v.split.text, w - 22, 104, 22, v.split.colour, 'right');
       glass(w / 2 - 170, 8, 340, 42); text(v.corner.here.toUpperCase(), w / 2, 27, 19);
       text(`${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  ${v.corner.speed} km/h` : ''}`, w / 2, 44, 15, '#cfd8df');
-      if (v.mode === 0) {
+      if (v.mode === 0 && !v.pov) {
         glass(10, 10, 104, 132); course(17, 16, 90, 120, b, v.others);
         (v.board || []).slice(0, 5).forEach((r, i) => { const y = 118 + i * 23; glass(w - 200, y, 188, 21, 6, r.me ? 'linear-gradient(#c25a00cc,#c25a00cc),' : ''); text(`${r.pos}  ${r.name}`, w - 192, y + 16, 15, '#fff', 'left', 500); text(r.gap, w - 18, y + 16, 15, '#fff', 'right'); });
         glass(12, low - 74, 250, 62);
