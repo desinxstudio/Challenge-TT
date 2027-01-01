@@ -1,7 +1,11 @@
 // Engine: loops cut from the supplied Lexus LFA recording (vendor/lfa_*.wav), each pitch-flattened so it
 // can be replayed at any revs. Other sounds are synthesised.
-const LOOPS = { idle: 87.1, coast: 449.4, low: 516.5, mid: 568.0, high: 635.9 }; // firing frequency inside each loop, Hz
-const IDLE_HZ = 92, TOP_HZ = 720, IDLE_REVS = .124;
+const LOOPS = { idle: 87.1, coast: 449.4, low: 516.7, mid: 567.7 }; // firing frequency inside each loop, Hz
+// The LFA's scream sits between about 450 and 750 Hz in the recording, so the game stays up there
+// for most of the rev range and only drops away near idle.
+const IDLE_HZ = 92, SCREAM_HZ = 430, TOP_HZ = 790, IDLE_REVS = .124, SCREAM_REVS = .35;
+const pitchFor = r => r < SCREAM_REVS ? IDLE_HZ + Math.max(0, r - IDLE_REVS) / (SCREAM_REVS - IDLE_REVS) * (SCREAM_HZ - IDLE_HZ)
+  : SCREAM_HZ + (r - SCREAM_REVS) / (1 - SCREAM_REVS) * (TOP_HZ - SCREAM_HZ);
 const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function createAudio() {
   const ac = new AudioContext(), master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination);
@@ -20,12 +24,12 @@ export function createAudio() {
     o.connect(g).connect(master); o.start(); o.stop(ac.currentTime + time);
   };
   const thud = (level, freq) => { const s = loop(), f = ac.createBiquadFilter(), g = ac.createGain(); f.frequency.value = freq; g.gain.setValueAtTime(level, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .4); s.connect(f).connect(g).connect(master); s.start(); s.stop(ac.currentTime + .4); };
-  const tone = ac.createBiquadFilter(), bus = ac.createGain(), comp = ac.createDynamicsCompressor();
-  bus.gain.value = 0; tone.type = 'lowpass'; tone.connect(bus).connect(comp).connect(master);
+  // no filter or compressor on the engine: the recording's own tone is what should be heard
+  const bus = ac.createGain(); bus.gain.value = 0; bus.connect(master);
   const load = name => fetch(`./vendor/lfa_${name}.wav`).then(r => r.arrayBuffer()).then(d => ac.decodeAudioData(d));
   const engine = {};
   for (const [name, hz] of Object.entries(LOOPS)) {
-    const src = ac.createBufferSource(), g = ac.createGain(); src.loop = true; g.gain.value = 0; src.connect(g).connect(tone);
+    const src = ac.createBufferSource(), g = ac.createGain(); src.loop = true; g.gain.value = 0; src.connect(g).connect(bus);
     load(name).then(buf => { src.buffer = buf; src.start(); });
     engine[name] = { src, g, hz };
   }
@@ -42,18 +46,17 @@ export function createAudio() {
     update(b, { water = 0 } = {}) {
       const revs = Math.min(1, b.rpm / b.c.redline), thr = b.thr;
       smooth += (revs - smooth) * .25; // no zipper jumps on gear changes
-      const hz = IDLE_HZ + Math.max(0, smooth - IDLE_REVS) / (1 - IDLE_REVS) * (TOP_HZ - IDLE_HZ);
-      const running = smoothstep(115, 230, hz), mid = smoothstep(380, 470, hz), high = smoothstep(540, 620, hz), on = smoothstep(.05, .45, thr);
-      const level = { idle: 1 - running, low: running * (1 - mid) * (.35 + .65 * on), mid: running * mid * (1 - high) * on,
-        high: running * high * on, coast: running * mid * (1 - on) };
+      const hz = pitchFor(smooth);
+      const running = smoothstep(115, 230, hz), mid = smoothstep(500, 580, hz), on = smoothstep(.05, .45, thr);
+      const level = { idle: 1 - running, low: running * (1 - mid) * (.35 + .65 * on), mid: running * mid * on,
+        coast: running * mid * (1 - on) };
       for (const [name, k] of Object.entries(engine)) {
         set(k.g.gain, Math.sqrt(level[name])); // equal-power crossfade
         set(k.src.playbackRate, Math.min(2.4, Math.max(.4, hz / k.hz)));
       }
-      set(tone.frequency, 2200 + smooth * 7000 + thr * 9000);
-      set(bus.gain, (.8 + thr * .8 + smooth * .5) * (b.cut > 0 ? .35 : 1));
-      const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .16);
-      set(road.g.gain, b.air > 0 ? 0 : Math.min(.18, v * .18) * (Math.abs(b.d) > 4 ? 2 : 1));
+      set(bus.gain, (.9 + thr * .6 + smooth * .3) * (b.cut > 0 ? .35 : 1));
+      const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .05); // kept low so it does not mask the high notes
+      set(road.g.gain, b.air > 0 ? 0 : Math.min(.07, v * .07) * (Math.abs(b.d) > 4 ? 2 : 1));
       set(squeal.g.gain, Math.min(.35, b.slip * .9 + (b.absActive ? .05 : 0) + (b.lock > 0 ? .2 : 0)));
       set(rain.g.gain, water * .09);
     },
