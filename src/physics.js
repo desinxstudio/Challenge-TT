@@ -37,7 +37,8 @@ export function stepBike(track, b, inp, weather, dt) {
   const roadH = track.headingAt(b.s), psi = wrapAngle(b.h - roadH), slope = track.slopeAt(b.s) * Math.cos(psi);
 
   b.thr += (inp.throttle - b.thr) * Math.min(1, dt * 7);
-  b.bf += (inp.brake - b.bf) * Math.min(1, dt * 8);
+  // lever pressure builds progressively as the fork loads, and is let off faster
+  b.bf += (inp.brake - b.bf) * Math.min(1, dt * (inp.brake > b.bf ? 5.5 : 11));
   b.br += ((inp.rear || 0) - b.br) * Math.min(1, dt * 8);
 
   // grip
@@ -60,13 +61,16 @@ export function stepBike(track, b, inp, weather, dt) {
     if (inp.shift > 0 && b.gear < 6) { b.gear++; b.cut = .06; b.event = 'shift'; }
     if (inp.shift < 0 && b.gear > 1 && wheelRpm * c.ratios[b.gear - 2] / c.ratios[b.gear - 1] < c.redline * 1.03) { b.gear--; b.event = 'shift'; }
   } else if (b.cut <= 0) {
-    if (b.rpm > c.redline * .96 && b.gear < 6) { b.gear++; b.cut = .12; b.event = 'shift'; }
-    else if (b.gear > 1 && wheelRpm * c.ratios[b.gear - 2] / c.ratios[b.gear - 1] < c.redline * (b.thr > .5 ? .72 : .84)) { b.gear--; b.cut = .08; b.event = 'shift'; }
+    if (b.rpm > c.redline * .96 && b.gear < 6) { b.gear++; b.cut = .06; b.event = 'shift'; }
+    else if (b.gear > 1 && (b.shiftWait || 0) <= 0 && wheelRpm * c.ratios[b.gear - 2] / c.ratios[b.gear - 1] < c.redline * (b.thr > .5 ? .72 : .84)) { b.gear--; b.cut = .08; b.event = 'shift'; b.shiftWait = .18; b.blip = .14; }
   }
-  b.cut -= dt;
+  b.cut -= dt; b.shiftWait = (b.shiftWait || 0) - dt; b.blip = Math.max(0, (b.blip || 0) - dt);
+  // clutch feed: the lever comes out over about half a second from a standstill
+  b.bite = b.v < .5 && b.thr < .1 ? 0 : Math.min(1, (b.bite || 0) + dt * 2);
   let drive = 0;
   if (b.cut <= 0 && b.rpm < c.redline * 1.01 && b.fuel > 0)
     drive = b.thr * torqueAt(c, b.rpm / c.redline) * overall * .9 / RW * (1 - .25 * b.damage);
+  if (b.gear === 1 && wheelRpm < launch) drive *= .45 + .55 * b.bite;
   const engineBrake = b.v > 2 ? (1 - b.thr) * .16 * c.peakTorque * (b.rpm / c.redline) * overall / RW : 0;
 
   // ---- loads (weight transfer uses last step's acceleration)
@@ -223,7 +227,7 @@ export function stepBike(track, b, inp, weather, dt) {
   const w = 2 * Math.PI * sus.f;
   const bump = Math.sin(b.dist * 1.7) * .6 + Math.sin(b.dist * .53 + 1.3) * .4;
   for (const [x, v, load, rest] of [['susF', 'susFv', Nf, N0 * B / WB], ['susR', 'susRv', Nr, N0 * (1 - B / WB)]]) {
-    const goal = -(load - rest) / (m * G) * .09 * (2.3 / sus.f) ** 2;
+    const goal = -(load - rest) / (m * G) * .12 * (2.3 / sus.f) ** 2;
     b[v] += (w * w * (goal - b[x]) - 2 * sus.z * w * b[v] + bump * Math.min(b.v / 40, 1.4) * 1.6) * dt;
     b[x] = clamp(b[x] + b[v] * dt, -.09, .09);
   }

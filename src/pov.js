@@ -8,7 +8,7 @@ const accent = { value: new THREE.Color(0xc3121c) };
 function paint(m, glove = false) {
   m.roughness = Math.max(m.roughness, .38); m.metalness = Math.min(m.metalness, .5);
   m.onBeforeCompile = s => { s.uniforms.accent = accent; s.fragmentShader = 'uniform vec3 accent;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + (glove
-    ? 'diffuseColor.rgb = accent * (.18 + 7. * dot(diffuseColor.rgb, vec3(.33)));'
+    ? 'float l = dot(diffuseColor.rgb, vec3(.33)); diffuseColor.rgb = mix(vec3(.012) + l * .5, accent, smoothstep(.13, .22, l) * .8);'
     : 'diffuseColor.rgb = mix(diffuseColor.rgb, accent * (.55 + diffuseColor.b * 1.6), smoothstep(.02, .12, diffuseColor.b - diffuseColor.r * 1.4));')); };
   m.customProgramCacheKey = () => 'livery' + glove;
   return m;
@@ -67,7 +67,9 @@ export function createPov(R, scene, cam) {
       const p = o.geometry.attributes.position;
       // windscreen: everything in the nose that stands above the fairing's top edge
       regroup(o, 2, (a, b, c) => { const y = (p.getY(a) + p.getY(b) + p.getY(c)) / 3, z = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3; return z > .3 && y > .458 - (z - .33) * .42 ? 1 : 0; });
-      o.material = [paint(o.material.clone()), glass];
+      const gloss = new THREE.MeshPhysicalMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(gloss, o.material);
+      gloss.defines = { STANDARD: '', PHYSICAL: '' }; gloss.clearcoat = 1; gloss.clearcoatRoughness = .05; gloss.envMapIntensity = 1.4;
+      paint(gloss); gloss.roughness = .24; o.material = [gloss, glass];
     });
     root.add(m);
   });
@@ -81,13 +83,26 @@ export function createPov(R, scene, cam) {
   const disc = (r, h2, mat, x, y, z, sides = 32) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h2, sides), mat); m.position.copy(at(x, y, z)); m.rotation.x = .45; m.frustumCulled = false; root.add(m); };
   for (const x of [-.103, .103]) { disc(.023, .014, silver, x * WIDE / 1.32, .366, .27); disc(.011, .022, blue, x * WIDE / 1.32, .37, .27, 12); }
   disc(.024, .014, silver, 0, .355, .245); disc(.013, .024, silver, 0, .36, .245, 6);
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const h = c.getContext('2d');
+  // levers, mirrors and bar ends
+  const alloy = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: .25, metalness: .9 });
+  const shell = new THREE.MeshPhysicalMaterial({ color: 0x0b0c0e, roughness: .2, clearcoat: 1 }), mirror = new THREE.MeshStandardMaterial({ color: 0xaebfd0, roughness: .03, metalness: 1 });
+  const add = (geo, mat, p) => { const m = new THREE.Mesh(geo, mat); m.position.copy(p); m.frustumCulled = false; root.add(m); return m; };
+  const rod = (r, ...p) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map(q => at(...q))), 20, r, 10), alloy, V(0, 0, 0));
+  for (const s of [-1, 1]) {
+    rod(.006, [s * .17, .36, .29], [s * .24, .358, .33], [s * .32, .345, .315]);
+    rod(.007, [s * .2, .47, .33], [s * .27, .5, .34]);
+    add(new THREE.SphereGeometry(.035, 24, 16), shell, at(s * .31, .515, .34)).scale.set(1.5, .75, .6);
+    add(new THREE.CircleGeometry(.027, 24), mirror, at(s * .31, .515, .315)).scale.set(1.5, .75, 1);
+  }
+  const c = document.createElement('canvas'); c.width = 512; c.height = 288; const h = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const dash = new THREE.Mesh(new THREE.PlaneGeometry(.22, .11), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthTest: false }));
+  const dash = new THREE.Mesh(new THREE.PlaneGeometry(.25, .141), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthTest: false }));
   dash.position.copy(at(0, .41, .31)); dash.lookAt(0, 0, 0); dash.renderOrder = 10; dash.frustumCulled = false; root.add(dash);
   return {
     update(b, bike, colour, lean) {
       root.visible = true; root.position.y = .075; accent.value.set(colour.paint); root.rotation.z = lean;
+      // the front end turns with the bars and dives under braking
+      root.rotation.y = -Math.max(-.08, Math.min(.08, b.delta * .8)); root.rotation.x = (b.susF - b.susR) * .25;
       drawDash(h, b); tex.needsUpdate = true;
     },
     hide() { root.visible = false; },

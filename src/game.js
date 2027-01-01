@@ -29,9 +29,16 @@ const sunDir = V(-.62, .56, .42).normalize(), sky = skyDome(sunDir); scene.add(s
 scene.fog = new THREE.Fog(0xb9c4cc, 150, 3200);
 const hemi = new THREE.HemisphereLight(0xb4d2ff, 0x5c5a38, .85); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe2b4, 4.2); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, far: 400 }); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; scene.add(sun, sun.target);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 400 }); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; scene.add(sun, sun.target);
 new HDRLoader().load('./vendor/env.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = t; scene.environmentIntensity = .7; });
 
+// soft contact shadow that grounds the bike in any light
+const blob = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const h = c.getContext('2d'), g = h.createRadialGradient(64, 64, 4, 64, 64, 62);
+  g.addColorStop(0, '#000c'); g.addColorStop(.55, '#0007'); g.addColorStop(1, '#0000'); h.fillStyle = g; h.fillRect(0, 0, 128, 128);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 2.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+  m.visible = false; scene.add(m); return m;
+})();
 const DROPS = 2200, rain = (() => {
   const a = new Float32Array(DROPS * 6), g = new THREE.BufferGeometry();
   for (let i = 0; i < DROPS; i++) { const x = Math.random() * 50 - 25, y = Math.random() * 18, z = Math.random() * 50 - 25; a.set([x, y, z, x, y + .45, z], i * 6); }
@@ -88,6 +95,7 @@ function weatherLook(name, altitude) {
   scene.fog.color.setHex(murk ? (wet > .8 ? 0x77838c : 0xa3adb4) : 0xb4c8e0);
   sky.material.uniforms.murk.value = murk; sky.material.uniforms.haze.value.copy(scene.fog.color);
   world.roadMat.roughness = .86 - wet * .62; world.roadMat.metalness = wet * .35; world.roadMat.color.setScalar(1 - wet * .3);
+  if (S?.visual) S.visual.fill.value = 1 - murk * .45;
   rain.visible = wet >= .5; rain.material.opacity = .2 + wet * .25;
 }
 
@@ -201,12 +209,12 @@ function simulate(dt, inp) {
     S.lastS = b.s; S.prog += moved;
     if (S.crashT > 4.5) {
       if (S.practice || S.mode === 'trial') recover(-100);
-      else finish('RETIRED', [c.why, `at ${track.whereAt(b.s)}, lap ${S.lap}.`]);
+      else finish('RETIRED', [`Crashed at ${track.whereAt(b.s)}, lap ${S.lap}.`]);
     }
     return;
   }
   stepBike(track, b, inp, S.weather, dt);
-  if (b.event) { audio.event(b.event); if (b.event === 'crash') flash(b.crash.why, '#ff5a4d', 3.4); }
+  if (b.event) { audio.event(b.event); }
   inp.shift = 0;
   let step = b.s - S.lastS; if (step < -track.length / 2) step += track.length; if (step > track.length / 2) step -= track.length;
   S.lastS = b.s; const from = S.prog; S.prog += step;
@@ -215,7 +223,7 @@ function simulate(dt, inp) {
     if (r.done || f.clock < r.start || r.pit > 0) continue;
     let gap = (r.s - S.prog) % track.length; if (gap > track.length / 2) gap -= track.length; if (gap < -track.length / 2) gap += track.length;
     if (Math.abs(gap) < 1.7 && Math.abs(r.d - b.d) < .7 && !b.crash) {
-      if (Math.abs(b.v - r.v) > 16) { b.crash = { type: 'collision', why: `Collision with #${r.number} ${r.name}`, v: b.v }; audio.event('crash'); flash(b.crash.why, '#ff5a4d', 3.4); }
+      if (Math.abs(b.v - r.v) > 16) { b.crash = { type: 'collision', why: `Collision with #${r.number} ${r.name}`, v: b.v }; audio.event('crash'); }
       else { b.v *= .985; const push = b.d > r.d ? .08 : -.08; b.x += Math.cos(b.h) * push; b.z += Math.sin(b.h) * push; r.d -= push; audio.event('scrape'); }
     }
   }
@@ -244,7 +252,7 @@ function simulate(dt, inp) {
 // ---------------------------------------------------------------- drawing
 const look = V(), D = new THREE.Object3D(), colour = new THREE.Color();
 function place(visual, x, y, z, heading, lean, slope, pitch, wheel) {
-  visual.group.position.set(x, y + Math.sin(pitch) * .68, z); visual.group.rotation.set(Math.atan(slope) + pitch, -heading, -lean);
+  visual.group.position.set(x, y + Math.sin(pitch) * .68, z); if (visual === S?.visual) { blob.position.set(x, y + .025, z); blob.rotation.set(Math.atan(slope), -heading, 0, 'YXZ'); blob.visible = S.view !== 2; } visual.group.rotation.set(Math.atan(slope) + pitch, -heading, -lean);
   visual.wheels.forEach(w => w.rotation.x = -wheel);
 }
 function drawGuide() {
@@ -260,14 +268,14 @@ function drawGuide() {
 function cameraFor(b, visual, dt) {
   const view = b.crash && S.crashT > .6 ? 0 : camera; // throw the rider out of the cockpit to watch the crash
   const slope = track.slopeAt(b.s), rh = track.headingAt(b.s), h = b.h + wrapAngle(rh - b.h) * .25, f = V(Math.sin(h), slope, -Math.cos(h)), g = visual.group;
-  const shake = b.crash ? (Math.random() - .5) * Math.max(0, .5 - S.crashT * .12) : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00006 + b.susF * .25;
+  const shake = b.crash ? (Math.random() - .5) * Math.max(0, .5 - S.crashT * .12) : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00009 + b.susF * .25;
   g.updateMatrixWorld(true);
   if (view === 2) {
     cam.position.copy(g.localToWorld(V(S.hang * .08, 1.2 - S.tuck * .07, -.3)));
     look.copy(cam.position).addScaledVector(f, 20); look.y -= 1.5 + S.tuck * .3;
   } else {
     S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);
-    const [back0, up, side, ahead] = { 0: [3.5, 1.85, 0, 12], 1: [2.6, 1.4, 0, 12], 3: [7, 2.8, 0, 14], 4: [-4.2, 1.2, 0, 0], 5: [.2, 1.1, 3.6, 0] }[view], back = back0 + S.lag;
+    const [back0, up, side, ahead] = { 0: [3.1, 1.55, 0, 11], 1: [2.4, 1.25, 0, 11], 3: [7, 2.8, 0, 14], 4: [-4.2, 1.2, 0, 0], 5: [.2, 1.1, 3.6, 0] }[view], back = back0 + S.lag;
     cam.position.set(g.position.x, g.position.y, g.position.z).addScaledVector(f, -back); cam.position.y += up; cam.position.x -= Math.cos(h) * b.phi * .35; cam.position.z -= Math.sin(h) * b.phi * .35;
     cam.position.x += Math.cos(h) * side; cam.position.z += Math.sin(h) * side;
     const n = track.near(cam.position.x, cam.position.z, 30); if (n) cam.position.y = Math.max(cam.position.y, track.Y[n.i] + .9);
@@ -318,7 +326,7 @@ function drawHud() {
     const index = f.player.splits.length - 1, rows = f.board(index), lead = rows[0].t, at = rows.findIndex(r => r.r.me), from = clamp(at - 3, 0, Math.max(0, rows.length - 7));
     board = rows.slice(from, from + 7).map((r, i) => ({ me: r.r.me, pos: index < 0 ? '–' : r.t == null ? '·' : from + i + 1, name: `#${r.r.number} ${r.r.name}`, gap: index < 0 || r.t == null ? '' : r.t === lead ? fmt(r.t) : `+${(r.t - lead).toFixed(1)}` }));
   }
-  hud.draw({ pov: S.view === 2, mode: hudMode, bike: b, clock: S.clock, lapClock: S.clock - S.lapStart, lap: S.lap, laps: S.laps, dist: S.prog - S.startProg, board, split: S.split,
+  hud.draw({ pov: S.view === 2, mode: hudMode, bike: Object.assign(b, { lapClock: S.clock - S.lapStart }), clock: S.clock, lapClock: S.clock - S.lapStart, lap: S.lap, laps: S.laps, dist: S.prog - S.startProg, board, split: S.split,
     others: rivals.filter(r => r.group.visible).length ? f.riders.filter(r => !r.done && f.clock >= r.start) : [],
     corner: { here: track.whereAt(b.s), next: next.name, distance, speed: S.practice && showGuide ? Math.round(speed * 3.6 / 5) * 5 : 0 },
     flash: S.flash, assist: $('assist').value === '1', fade: b.crash ? (S.crashT - 3.4) / 1 : 0,
@@ -351,8 +359,8 @@ R.setAnimationLoop(now => {
     for (let i = 0; i < n && !S.done; i++) simulate(dt / n, inp);
     if (S.flash && (S.flash.time -= dt) <= 0) S.flash = null;
     if (S.finishing > 0 && (S.finishing -= dt) <= 0 && !S.done) result();
-    S.hang += (clamp(b.phi * 1.3, -1, 1) * Math.min(1, b.v / 15) - S.hang) * Math.min(1, dt * 4);
-    S.tuck += ((inp.tuck ? 1 : inp.brake ? 0 : .3 + Math.min(.45, b.v / 140)) - S.tuck) * Math.min(1, dt * 4);
+    S.hang += (clamp(b.phi * 1.3, -1, 1) * Math.min(1, b.v / 15) - S.hang) * Math.min(1, dt * 3.2);
+    S.tuck += ((inp.tuck ? 1 : inp.brake ? 0 : .35 + Math.min(.55, b.v / 110)) - S.tuck) * Math.min(1, dt * 4);
     S.wheel += b.v * dt / .31;
     S.recT += dt; while (S.recT >= .05 && S.clock > 0 && !S.done) { S.recT -= .05; if (S.rec.length < 40000) S.rec.push({ t: S.clock, s: b.s, d: b.d, x: b.x, y: b.y, z: b.z, h: b.h, phi: b.phi, pitch: b.pitch }); }
     if (!S.done) audio.update(b, { water: WEATHER[S.weather].water });
@@ -364,8 +372,8 @@ R.setAnimationLoop(now => {
     if (b.crash.type === 'lowside') roll = side * Math.min(1.45, Math.abs(b.crash.phi) + t * 3);
     else { roll = moving ? side * S.spin : side * 1.45; hop = Math.abs(Math.sin(t * 6)) * Math.min(1.8, b.crash.v * .05) * Math.exp(-t * .8); }
   }
-  place(v, b.x, b.y - (b.susF + b.susR) * .3 + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .25, S.wheel);
-  const ax = S.field.player.b?.ax || 0; v.pose(S.hang, Math.max(-.5, Math.min(1, S.tuck + ax * .05))); v.brake(ax < -2);
+  place(v, b.x, b.y - (b.susF + b.susR) * .3 + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .5, S.wheel);
+  v.pose(S.hang, S.tuck); v.brake(b.bf > .1 || b.br > .1);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
   const surge = Math.max(0, b.ax || 0) * Math.min(1, b.v / 20);
   draw(scene, cam, $('blur').value === '1' && !paused && !b.crash ? b.v + surge * 3 : 0, S.view === 2);
