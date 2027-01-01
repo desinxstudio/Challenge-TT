@@ -11,6 +11,8 @@ export async function loadGarage() {
       if (!o.isMesh) return; o.castShadow = o.receiveShadow = true;
       const m = o.material = o.material.clone(); m.roughness = Math.max(m.roughness, .42); m.metalness = Math.min(m.metalness, .6);
       m.onBeforeCompile = s => { s.uniforms.accent = accent; s.fragmentShader = 'uniform vec3 accent;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .045 + .006, smoothstep(.025, .09, lo) * (1. - smoothstep(.1, .25, (hi - lo) / (hi + .001) * .5))); // white leathers to black
         diffuseColor.rgb = mix(diffuseColor.rgb, accent * (diffuseColor.b * 1.6), smoothstep(.05, .2, diffuseColor.b - diffuseColor.r * 1.5));`); };
     });
     g.rotation.order = 'YXZ';

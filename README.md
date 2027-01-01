@@ -31,13 +31,13 @@ Choose "Learner" rival pace for your first races.
 
 ## Limits
 - The road line comes from map data. Heights are mostly estimated, and widths are estimated.
-- Buildings, walls, trees and spectators are representative, not copies of the real places. The coast and hills are approximate.
+- Buildings, walls and trees are representative, not copies of the real places. The coast and hills are approximate.
 - Lap times are slower than the real TT, especially at the braking guide's pace.
 - Computer riders follow their own speed profiles on the racing line; they do not run the full bike physics.
 - Sidecar TT is not included.
 - The steering aid can still crash in a few places, mostly in the wet or if you ignore the guide.
 
 ## Code
-`src/track.js` course · `src/physics.js` motorcycle · `src/race.js` timing and rivals · `src/world.js` scenery · `src/bike.js` models and rider · `src/hud.js` · `src/audio.js` · `src/game.js`
+`src/track.js` course · `src/physics.js` motorcycle · `src/race.js` timing and rivals · `src/world.js` scenery · `src/flora.js` plants · `src/gfx.js` sky · `src/dash.js` speedometer · `src/bike.js` models and rider · `src/hud.js` · `src/audio.js` · `src/game.js`
 
 Test the simulation with `node tests/sim.test.mjs`. Rebuild the course with `python3 tools/build_course.py`.

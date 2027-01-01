@@ -1,4 +1,8 @@
-// Engine is a recorded loop (vendor/engine_low/mid/high.wav); other sounds are synthesised.
+// Engine: loops cut from the supplied Lexus LFA recording (vendor/lfa_*.wav), each pitch-flattened so it
+// can be replayed at any revs. Other sounds are synthesised.
+const LOOPS = { idle: 87.1, coast: 449.4, low: 516.5, mid: 568.0, high: 635.9 }; // firing frequency inside each loop, Hz
+const IDLE_HZ = 92, TOP_HZ = 720, IDLE_REVS = .124;
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function createAudio() {
   const ac = new AudioContext(), master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination);
   const noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
@@ -9,43 +13,49 @@ export function createAudio() {
   };
   const osc = (type) => { const o = ac.createOscillator(); o.type = type; return o; };
   const loop = () => { const s = ac.createBufferSource(); s.buffer = noise; s.loop = true; return s; };
-  const fire = chain(osc('sawtooth'), 'lowpass', 900), sub = chain(osc('square'), 'lowpass', 400), rasp = chain(loop(), 'bandpass', 900, 2);
-  const wind = chain(loop(), 'lowpass', 500), road = chain(loop(), 'lowpass', 140), squeal = chain(loop(), 'bandpass', 2400, 14), crowd = chain(loop(), 'bandpass', 700, .8), rain = chain(loop(), 'highpass', 3000);
+  const wind = chain(loop(), 'lowpass', 500), road = chain(loop(), 'lowpass', 140), squeal = chain(loop(), 'bandpass', 2400, 14), rain = chain(loop(), 'highpass', 3000);
   const set = (p, v) => p.setTargetAtTime(v, ac.currentTime, .03);
   const hit = (freq, level, time, type = 'sine') => {
     const o = osc(type), g = ac.createGain(); o.frequency.value = freq; g.gain.setValueAtTime(level, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + time);
     o.connect(g).connect(master); o.start(); o.stop(ac.currentTime + time);
   };
   const thud = (level, freq) => { const s = loop(), f = ac.createBiquadFilter(), g = ac.createGain(); f.frequency.value = freq; g.gain.setValueAtTime(level, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .4); s.connect(f).connect(g).connect(master); s.start(); s.stop(ac.currentTime + .4); };
-  // recorded engine: three loops (low, mid, high revs) crossfaded, each only gently pitched
-  const tone = ac.createBiquadFilter(), bus = ac.createGain(); bus.gain.value = 0; tone.type = 'lowpass'; tone.connect(bus).connect(master);
-  const bands = [['low', .18], ['mid', .55], ['high', .9]].map(([name, at]) => {
+  const tone = ac.createBiquadFilter(), bus = ac.createGain(), comp = ac.createDynamicsCompressor();
+  bus.gain.value = 0; tone.type = 'lowpass'; tone.connect(bus).connect(comp).connect(master);
+  const load = name => fetch(`./vendor/lfa_${name}.wav`).then(r => r.arrayBuffer()).then(d => ac.decodeAudioData(d));
+  const engine = {};
+  for (const [name, hz] of Object.entries(LOOPS)) {
     const src = ac.createBufferSource(), g = ac.createGain(); src.loop = true; g.gain.value = 0; src.connect(g).connect(tone);
-    fetch(`./vendor/engine_${name}.wav`).then(r => r.arrayBuffer()).then(d => ac.decodeAudioData(d)).then(buf => { src.buffer = buf; src.start(); });
-    return { src, g, at };
-  });
-  let smooth = .15;
+    load(name).then(buf => { src.buffer = buf; src.start(); });
+    engine[name] = { src, g, hz };
+  }
+  const startUp = load('start');
+  let smooth = IDLE_REVS;
   return {
     resume: () => ac.resume(),
     mute: () => set(master.gain, master.gain.value > .1 ? 0 : .5),
-    silence() { set(bus.gain, 0); for (const c of [fire, sub, rasp, wind, road, squeal, crowd, rain]) set(c.g.gain, 0); },
+    silence() { set(bus.gain, 0); for (const c of [wind, road, squeal, rain]) set(c.g.gain, 0); },
+    /** The start-up flare from the recording, once per session. */
+    start() { startUp.then(buf => { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = .6; s.connect(g).connect(master); s.start(); }); },
     beep: (go) => hit(go ? 1200 : 700, .35, go ? .6 : .15, 'square'),
     event(name) { if (name === 'shift') thud(.25, 1800); if (name === 'land') { thud(.9, 260); hit(60, .6, .3); } if (name === 'scrape') thud(.5, 3000); if (name === 'crash') { thud(1.4, 1200); hit(48, .9, .7); } },
-    update(b, { crowdLevel = 0, water = 0 } = {}) {
-      const revs = Math.min(1, b.rpm / b.c.redline), load = b.thr;
+    update(b, { water = 0 } = {}) {
+      const revs = Math.min(1, b.rpm / b.c.redline), thr = b.thr;
       smooth += (revs - smooth) * .25; // no zipper jumps on gear changes
-      const x = Math.min(.9, Math.max(.18, smooth)), span = .37;
-      for (const k of bands) {
-        const near = Math.max(0, 1 - Math.abs(x - k.at) / span);
-        set(k.g.gain, Math.sin(near * Math.PI / 2)); // equal-power crossfade
-        set(k.src.playbackRate, Math.min(1.45, Math.max(.75, 1 + (smooth - k.at) * .8)));
+      const hz = IDLE_HZ + Math.max(0, smooth - IDLE_REVS) / (1 - IDLE_REVS) * (TOP_HZ - IDLE_HZ);
+      const running = smoothstep(115, 230, hz), mid = smoothstep(380, 470, hz), high = smoothstep(540, 620, hz), on = smoothstep(.05, .45, thr);
+      const level = { idle: 1 - running, low: running * (1 - mid) * (.35 + .65 * on), mid: running * mid * (1 - high) * on,
+        high: running * high * on, coast: running * mid * (1 - on) };
+      for (const [name, k] of Object.entries(engine)) {
+        set(k.g.gain, Math.sqrt(level[name])); // equal-power crossfade
+        set(k.src.playbackRate, Math.min(2.4, Math.max(.4, hz / k.hz)));
       }
-      set(tone.frequency, 2500 + smooth * 6000 + load * 8000);
-      set(bus.gain, (.55 + load * .6 + smooth * .25) * (b.cut > 0 ? .4 : 1));
-      const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .22);
-      set(road.g.gain, b.air > 0 ? 0 : Math.min(.22, v * .22) * (Math.abs(b.d) > 4 ? 2 : 1));
+      set(tone.frequency, 2200 + smooth * 7000 + thr * 9000);
+      set(bus.gain, (.8 + thr * .8 + smooth * .5) * (b.cut > 0 ? .35 : 1));
+      const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .16);
+      set(road.g.gain, b.air > 0 ? 0 : Math.min(.18, v * .18) * (Math.abs(b.d) > 4 ? 2 : 1));
       set(squeal.g.gain, Math.min(.35, b.slip * .9 + (b.absActive ? .05 : 0) + (b.lock > 0 ? .2 : 0)));
-      set(crowd.g.gain, crowdLevel * .25 * Math.max(.15, 1 - v)); set(rain.g.gain, water * .09);
+      set(rain.g.gain, water * .09);
     },
   };
 }

@@ -6,3 +6,4 @@
 - Rider names are invented. This is an unofficial game, not endorsed by the Isle of Man TT organisers; check trademark rules before publishing under a "TT" name.
 
 - vendor/Hero.glb: textures compressed from supersport_bike.glb, supplied by the project owner. Source and licence to be confirmed.
+- vendor/lfa_*.wav: cut from an audio file supplied by the project owner (tagged "Midnight LFA | PURE AUDIO", artist "458 Destroyer"). Permission to use it is to be confirmed before publishing.
