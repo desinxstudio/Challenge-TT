@@ -69,22 +69,14 @@ export function drawGauge(h, cx, cy, R, b) {
   h.restore();
 }
 
-/** The cockpit cluster: round analogue tacho with a green LCD set into its right side. 512 x 320, clear around the housing. */
+/** The cockpit cluster: a centred colour-TFT style screen, 512 x 256. */
 export function drawDash(h, b) {
   const box = (x, y, w, ht, r, c) => { h.fillStyle = c; h.beginPath(); h.roundRect(x, y, w, ht, r); h.fill(); };
-  const disc = (x, y, r, c) => { h.fillStyle = c; h.beginPath(); h.arc(x, y, r, 0, 7); h.fill(); };
-  const text = (t, x, y, px, c = '#fff', font = FONT) => { h.fillStyle = c; h.textAlign = 'center'; h.textBaseline = 'middle'; h.font = `700 ${px}px ${font}`; h.fillText(t, x, y); };
-  const cx = 216, cy = 160, angle = rpm => Math.PI * .5 + Math.min(1, rpm / 15000) * Math.PI * 1.3;
-  h.clearRect(0, 0, 512, 320);
-  box(30, 62, 462, 210, 34, '#1b1d20'); disc(cx, cy, 157, '#101113'); disc(cx, cy, 147, '#55595f'); disc(cx, cy, 138, '#34373b');
-  for (let i = 0; i < 30; i++) { h.lineWidth = 17; h.strokeStyle = i >= 24 ? '#e0262c' : '#f2f2f2'; h.beginPath(); h.arc(cx, cy, 125, angle(i * 500 + 60), angle(i * 500 + 440)); h.stroke(); }
-  for (let n = 0; n <= 14; n++) { const a = angle(n * 1000); text(n, cx + Math.cos(a) * 97, cy + Math.sin(a) * 97, 24); }
-  h.save(); h.translate(cx, cy); h.rotate(angle(b.rpm)); box(-20, -4, 138, 8, 4, '#ff6a13'); h.restore(); disc(cx, cy, 24, '#17181a');
-  box(262, 128, 218, 132, 10, '#e8f5e4'); box(268, 134, 206, 120, 6, b.rpm > b.c.redline * .94 ? '#ffb13b' : '#63e05a');
-  const lcd = 'monospace';
-  text(String(Math.round(b.v * 3.6)), 346, 186, 68, '#0c180c', lcd); text('km/h', 298, 240, 18, '#0c180c');
-  text('GEAR', 438, 150, 16, '#0c180c'); text(b.v < .5 ? 'N' : String(b.gear), 438, 193, 56, '#0c180c', lcd);
-  text(`ODO ${(b.dist / 1000).toFixed(1).padStart(6, '0')}`, 408, 240, 18, '#0c180c', lcd);
-  disc(452, 72, 33, '#101113'); disc(452, 72, 24, b.rpm > b.c.redline * .92 ? '#ff2a2a' : '#6a1518');
-  text('TC', 250, 272, 22, b.tcActive ? '#ffb000' : '#5a4a20'); text('ABS', 296, 272, 20, b.absActive ? '#ffb000' : '#5a4a20');
+  const text = (t, x, y, px, c = '#14201c') => { h.fillStyle = c; h.textAlign = 'center'; h.textBaseline = 'middle'; h.font = `700 ${px}px ${FONT}`; h.fillText(t, x, y); };
+  h.clearRect(0, 0, 512, 256); box(4, 4, 504, 248, 34, '#121316'); box(40, 48, 432, 180, 12, '#a9c0b6');
+  const lit = Math.round(b.rpm / b.c.redline * 24);
+  for (let i = 0; i < 24; i++) box(54 + i * 17, 60, 13, 24, 2, i < lit ? (i > 20 ? '#d6121c' : '#14201c') : '#8ea79c');
+  for (let i = 0; i < 7; i++) box(190 + i * 20, 18, 13, 14, 4, b.rpm > b.c.redline * (.8 + i * .025) ? '#ff2a2a' : '#4a1416');
+  text(String(Math.round(b.v * 3.6)), 220, 155, 118); text('km/h', 220, 213, 24);
+  text(b.v < .5 ? 'N' : String(b.gear), 405, 150, 100); text(b.tcActive ? 'TC!' : `TC ${b.setup.tc}`, 405, 212, 24); text(b.absActive ? 'ABS!' : 'ABS', 90, 212, 24);
 }

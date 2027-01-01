@@ -1,8 +1,26 @@
 // First-person cockpit fixed to the camera, built from vendor/cockpit.glb. Camera space: x right, y up, -z forward.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
+import { tint } from './bike.js';
 import { drawDash } from './dash.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const accent = { value: new THREE.Color(0xc3121c) };
+function paint(m, glove = false) {
+  m.roughness = Math.max(m.roughness, .38); m.metalness = Math.min(m.metalness, .5);
+  m.onBeforeCompile = s => { s.uniforms.accent = accent; s.fragmentShader = 'uniform vec3 accent;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + (glove
+    ? 'diffuseColor.rgb = accent * (.18 + 7. * dot(diffuseColor.rgb, vec3(.33)));'
+    : 'diffuseColor.rgb = mix(diffuseColor.rgb, accent * (.55 + diffuseColor.b * 1.6), smoothstep(.02, .12, diffuseColor.b - diffuseColor.r * 1.4));')); };
+  m.customProgramCacheKey = () => 'livery' + glove;
+  return m;
+}
+// Split a mesh's triangles into material groups: pick(a, b, c) returns the group number, or -1 to drop the triangle.
+function regroup(mesh, count, pick) {
+  const idx = mesh.geometry.index.array, parts = Array.from({ length: count }, () => []);
+  for (let t = 0; t < idx.length; t += 3) { const k = pick(idx[t], idx[t + 1], idx[t + 2]); if (k >= 0) parts[k].push(idx[t], idx[t + 1], idx[t + 2]); }
+  mesh.geometry.setIndex(parts.flat()); mesh.geometry.clearGroups();
+  let start = 0; parts.forEach((p, k) => { mesh.geometry.addGroup(start, p.length, k); start += p.length; });
+}
+const WIDE = 1.32; // the cockpit is stretched sideways, evenly about the centre line
 // Rider's eye in the model's own coordinates (nose along +z), and the model-to-metres scale.
 const EYE = { y: .695, z: -.21 }, K = 1.1;
 const at = (x, y, z) => V(x * K, (y - EYE.y) * K, -(z - EYE.z) * K); // x is already in camera sense
@@ -12,10 +30,12 @@ function addArms(root, rider, grip) {
   const bone = n => rider.getObjectByName(n), pos = o => o.getWorldPosition(new THREE.Vector3());
   rider.traverse(o => {
     if (!o.isSkinnedMesh) return; o.frustumCulled = false;
-    const g = o.geometry, j = g.attributes.skinIndex, w = g.attributes.skinWeight, idx = g.index.array, keep = [];
-    const arm = i => { let best = 0; for (let k = 1; k < 4; k++) if (w.getComponent(i, k) > w.getComponent(i, best)) best = k; return /Arm|Hand/.test(o.skeleton.bones[j.getComponent(i, best)].name); };
-    for (let t = 0; t < idx.length; t += 3) if (arm(idx[t]) && arm(idx[t + 1]) && arm(idx[t + 2])) keep.push(idx[t], idx[t + 1], idx[t + 2]);
-    g.setIndex(keep);
+    const j = o.geometry.attributes.skinIndex, w = o.geometry.attributes.skinWeight;
+    const part = i => { let best = 0; for (let k = 1; k < 4; k++) if (w.getComponent(i, k) > w.getComponent(i, best)) best = k;
+      const name = o.skeleton.bones[j.getComponent(i, best)].name; return /Hand/.test(name) ? 1 : /Arm/.test(name) ? 0 : -1; };
+    const original = o.material; tint(o, accent); const leathers = o.material, glove = paint(original.clone(), true);
+    regroup(o, 2, (a, b, c) => { const p = [part(a), part(b), part(c)]; return p.includes(-1) ? -1 : Math.max(...p); });
+    o.material = [leathers, glove];
   });
   const mid = pos(bone('LeftArm')).add(pos(bone('RightArm'))).multiplyScalar(.5);
   rider.position.add(V(0, -.30, -.02).sub(mid)); rider.updateMatrixWorld(true);
@@ -39,18 +59,35 @@ function addArms(root, rider, grip) {
 }
 export function createPov(R, scene, cam) {
   const root = new THREE.Group(); cam.add(root); scene.add(cam); root.visible = false;
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0xbfd8ea, roughness: .05, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide });
   new GLTFLoader().load('./vendor/cockpit.glb', ({ scene: m }) => {
-    m.scale.setScalar(K); m.rotation.y = Math.PI; m.position.copy(at(0, 0, 0));
-    m.traverse(o => o.frustumCulled = false); root.add(m);
+    m.scale.set(K * WIDE, K, K); m.rotation.y = Math.PI; m.position.copy(at(0, 0, 0));
+    m.traverse(o => {
+      o.frustumCulled = false; if (!o.isMesh) return;
+      const p = o.geometry.attributes.position;
+      // windscreen: everything in the nose that stands above the fairing's top edge
+      regroup(o, 2, (a, b, c) => { const y = (p.getY(a) + p.getY(b) + p.getY(c)) / 3, z = (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3; return z > .3 && y > .458 - (z - .33) * .42 ? 1 : 0; });
+      o.material = [paint(o.material.clone()), glass];
+    });
+    root.add(m);
   });
-  new GLTFLoader().load('./vendor/Rider.glb', ({ scene: rider }) => addArms(root, rider, s => at(s * .255, .345, .25)));
-  const c = document.createElement('canvas'); c.width = 512; c.height = 320; const h = c.getContext('2d');
+  const rim = new THREE.CatmullRomCurve3([[-.145, .47, .33], [-.115, .533, .362], [-.06, .562, .382], [0, .57, .39], [.06, .562, .382], [.115, .533, .362], [.145, .47, .33]].map(([x, y, z]) => at(x * WIDE, y, z)));
+  const edge = new THREE.Mesh(new THREE.TubeGeometry(rim, 48, .0025, 8), new THREE.MeshBasicMaterial({ color: 0xdfefff })); edge.frustumCulled = false; root.add(edge);
+  new GLTFLoader().load('./vendor/Rider.glb', ({ scene: rider }) => {
+    addArms(root, rider, s => at(s * .255 * WIDE, .345, .25));
+  });
+  // silver fork caps with blue adjusters, and the steering-stem nut, mirrored about the centre line
+  const silver = new THREE.MeshStandardMaterial({ color: 0xd5d9dd, roughness: .3, metalness: .85 }), blue = new THREE.MeshStandardMaterial({ color: 0x2b78c8, roughness: .3, metalness: .6 });
+  const disc = (r, h2, mat, x, y, z, sides = 32) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h2, sides), mat); m.position.copy(at(x, y, z)); m.rotation.x = .45; m.frustumCulled = false; root.add(m); };
+  for (const x of [-.103, .103]) { disc(.023, .014, silver, x * WIDE / 1.32, .366, .27); disc(.011, .022, blue, x * WIDE / 1.32, .37, .27, 12); }
+  disc(.024, .014, silver, 0, .355, .245); disc(.013, .024, silver, 0, .36, .245, 6);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const h = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const dash = new THREE.Mesh(new THREE.PlaneGeometry(.23, .144), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthTest: false }));
+  const dash = new THREE.Mesh(new THREE.PlaneGeometry(.22, .11), new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthTest: false }));
   dash.position.copy(at(0, .41, .31)); dash.lookAt(0, 0, 0); dash.renderOrder = 10; dash.frustumCulled = false; root.add(dash);
   return {
     update(b, bike, colour, lean) {
-      root.visible = true; root.position.y = .075; root.rotation.z = lean;
+      root.visible = true; root.position.y = .075; accent.value.set(colour.paint); root.rotation.z = lean;
       drawDash(h, b); tex.needsUpdate = true;
     },
     hide() { root.visible = false; },
