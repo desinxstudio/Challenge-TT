@@ -36,7 +36,8 @@ export function stepBike(track, b, inp, weather, dt) {
   const half = track.W[b.i] / 2, edge = half + track.V[b.i], offRoad = Math.abs(b.d) > half + .25;
   const roadH = track.headingAt(b.s), psi = wrapAngle(b.h - roadH), slope = track.slopeAt(b.s) * Math.cos(psi);
 
-  b.thr += (inp.throttle - b.thr) * Math.min(1, dt * 7);
+  // the wrist opens more gently the further the bike is leaned, and snaps shut quickly
+  b.thr += (inp.throttle - b.thr) * Math.min(1, dt * (inp.throttle > b.thr ? 8 - 4 * Math.min(1, Math.abs(b.phi)) : 11));
   // lever pressure builds progressively as the fork loads, and is let off faster
   b.bf += (inp.brake - b.bf) * Math.min(1, dt * (inp.brake > b.bf ? 5.5 : 11));
   b.br += ((inp.rear || 0) - b.br) * Math.min(1, dt * 8);
@@ -127,7 +128,9 @@ export function stepBike(track, b, inp, weather, dt) {
   }
   if (!grounded) { fFront = 0; fRear = 0; drive *= .2; }
 
-  const drag = .5 * RHO * c.cdA * (inp.tuck ? .86 : 1.12) * (1 + .1 * b.damage) * b.v * b.v;
+  // sitting up on the brakes is an air brake; full tuck on a flat-out straight cuts drag
+  const flatOut = inp.tuck || (b.thr > .85 && Math.abs(b.phi) < .12 && b.v > 45);
+  const drag = .5 * RHO * c.cdA * (b.bf > .3 ? 1.28 : flatOut ? .9 : 1.12) * (1 + .1 * b.damage) * b.v * b.v;
   const roll = b.v > .3 ? m * G * (.014 + (offRoad ? .25 : 0)) : 0;
   const retard = fFront + fRear + (grounded ? engineBrake : 0) + drag + roll;
   let ax = (drive - retard) / m - G * slope;
@@ -146,7 +149,12 @@ export function stepBike(track, b, inp, weather, dt) {
   }
 
   // ---- steering and lean
-  const agility = c.roll * sus.agility * (1 - .2 * b.damage) / (1 + b.v / 140);
+  // body position: once the rider's weight is inside, the bike rolls in faster
+  b.hang = (b.hang || 0) + ((inp.assist ? clamp((b.target || 0) * 1.6, -1, 1) : inp.steer) - (b.hang || 0)) * Math.min(1, dt * 4);
+  const weight = .95 + .12 * Math.min(1, Math.abs(b.hang));
+  // trail braking loads the front and sharpens turn-in; a hard grab makes the bike stand up and resist
+  const trail = 1 + .14 * clamp(Math.min(b.bf, .9 - b.bf) / .3, 0, 1) - .2 * clamp((b.bf - .65) / .35, 0, 1);
+  const agility = c.roll * sus.agility * weight * trail * (1 - .2 * b.damage) / (1 + b.v / 140);
   const gripAcc = muNow * G * Math.sqrt(Math.max(.05, 1 - (Math.min(Math.abs(ax), muNow * G) / Math.max(.1, muNow * G)) ** 2 * .8));
   const limit = Math.atan(set.real ? mu * 1.12 : Math.min(mu * .76, Math.max(.2, gripAcc / G * .82)));
   let target;

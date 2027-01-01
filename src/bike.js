@@ -1,91 +1,108 @@
-// One bike: vendor/Hero.glb, drawn as a whole (rider built in). It is never cut apart, so it cannot tear.
+// One bike: vendor/Hero.glb with its own wheels and rider, used by every camera including POV.
+// Nothing is cut out and replaced; the rider is posed by a smooth vertex field.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
-// The in-game paint job: white becomes black and blue becomes the chosen livery colour. Shared with the POV.
-export function tint(o, accent, own) {
-  const m = own || (o.material = o.material.clone()); m.roughness = Math.max(m.roughness, .42); m.metalness = Math.min(m.metalness, .6);
-  m.onBeforeCompile = s => { s.uniforms.accent = accent; s.fragmentShader = 'uniform vec3 accent;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-    float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .09 + .016, smoothstep(.025, .09, lo) * (1. - smoothstep(.25, .45, (hi - lo) / (hi + .001) * .5))); // white leathers to black
-    diffuseColor.rgb = mix(diffuseColor.rgb, accent * (diffuseColor.b * 1.6), smoothstep(.01, .09, diffuseColor.b - diffuseColor.r * 1.25));`); };
-}
-// Hero.glb is one mesh, so the rider is moved by a smooth vertex field (no cuts, nothing can tear).
-// Raw mesh axes: x forward, y sideways (+ right), -z up.
-const BEND = `
-  float up = -position.z;
-  float front = smoothstep(.12, .22, position.x) * (1. - smoothstep(.56, .64, up));
-  float body = smoothstep(.43, .64, up) * smoothstep(-.3, -.17, position.x) * (1. - front);
-  float knee = smoothstep(.07, .13, position.y * sign(rider.x)) * smoothstep(.2, .3, up) * (1. - smoothstep(.4, .5, up))
-    * smoothstep(-.27, -.18, position.x) * (1. - smoothstep(.02, .1, position.x));
-  float lay = rider.y - .5, side = abs(rider.x);
-  transformed.y += body * rider.x * .115 + knee * rider.x * .085;
-  transformed.z += body * (side * .045 + lay * .075) - knee * side * .01;
-  transformed.x += body * (lay * .06 + side * .02);`;
-const CUT = `
-  { float up = -vRaw.z, side = abs(vRaw.y);
-    float r = length(vec2(vRaw.x + .416, up - .172)); if (r < .175 && side < (r > .115 ? .064 : .036)) discard;
-    float q = length(vec2(vRaw.x - .342, up - .157)); if (q < .160 && side < (q > .105 ? .041 : .026)) discard; }`;
-const raw = s => { s.vertexShader = 'varying vec3 vRaw;\n' + s.vertexShader.replace('void main() {', 'void main() {\nvRaw = position;');
-  s.fragmentShader = 'varying vec3 vRaw;\n' + s.fragmentShader.replace('void main() {', 'void main() {' + CUT); };
-function makeWheel(R, half) {
-  const w = new THREE.Group(), tube = .075;
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: .82 }), rim = new THREE.MeshStandardMaterial({ color: 0x454b55, roughness: .3, metalness: .85 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x8d9399, roughness: .4, metalness: .9 }), stripe = new THREE.MeshStandardMaterial({ color: 0x2456c8, roughness: .35, metalness: .5 });
-  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; w.add(m); return m; };
-  const ring = (radius, t, mat, x = 0) => { const m = add(new THREE.TorusGeometry(radius, t, 14, 48).rotateY(Math.PI / 2), mat); m.position.x = x; return m; };
-  ring(R - tube, tube, rubber).scale.x = half / tube;
-  const inner = R - tube * 1.75;
-  ring(inner, .018, rim).scale.x = half * .8 / .018;
-  for (const x of [-half * .82, half * .82]) ring(inner, .006, stripe, x);
-  for (let i = 0; i < 5; i++) for (const off of [-.13, .13]) {
-    const a = i * Math.PI * .4, spoke = add(new THREE.BoxGeometry(.028, inner, .018), rim);
-    spoke.position.set(0, Math.cos(a + off) * inner / 2, Math.sin(a + off) * inner / 2); spoke.rotation.x = a + off * 1.5;
+
+// Rider outlines traced on a side view of the model (pixels of that view).
+const HELMET = [[640,230],[722,238],[762,268],[766,332],[724,382],[688,358],[658,332],[632,285]];
+const SUIT = [[596,256],[640,285],[662,335],[657,362],[652,418],[702,448],[768,458],[774,488],[740,505],[698,492],[600,466],[560,444],[534,452],[562,498],[576,536],[557,573],[502,593],[484,640],[502,684],[470,694],[418,682],[364,642],[372,608],[438,548],[488,505],[452,496],[398,452],[384,420],[397,382],[440,342],[498,298],[558,266]];
+function zoneTexture() {
+  const c = document.createElement('canvas'); c.width = 520; c.height = 320; const h = c.getContext('2d');
+  h.fillStyle = '#000'; h.fillRect(0, 0, 520, 320);
+  for (const [pts, col] of [[SUIT, '#f00'], [HELMET, '#0f0']]) {
+    h.fillStyle = col; h.beginPath();
+    pts.forEach(([px, py], i) => { const x = -.045 + (px - 546) / 840, up = .374 - (py - 546) / 840; h[i ? 'lineTo' : 'moveTo']((x + .7) / 1.3 * 520, (1 - up / .8) * 320); });
+    h.fill();
   }
-  add(new THREE.CylinderGeometry(.045, .045, half * 1.7, 20).rotateZ(Math.PI / 2), steel);
-  for (const x of [-half * .55, half * .55]) ring(inner * .68, .014, steel, x).scale.x = .25;
-  return w;
+  return new THREE.CanvasTexture(c);
 }
-function dress(src, accent, rider, fill) {
-  const m = new THREE.MeshPhysicalMaterial();
-  THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.defines = { STANDARD: '', PHYSICAL: '' };
-  m.clearcoat = 1; m.clearcoatRoughness = .22; m.normalScale.multiplyScalar(.5); m.metalness = Math.min(m.metalness, .45); m.envMapIntensity = .85;
-  tint(null, accent, m);
-  const paint = m.onBeforeCompile;
-  m.onBeforeCompile = s => {
-    paint(s); raw(s); s.uniforms.rider = rider; s.uniforms.fill = fill;
-    s.vertexShader = 'uniform vec2 rider;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + BEND);
-    s.fragmentShader = 'uniform float fill;\n' + s.fragmentShader
-      .replace('#include <lights_physical_fragment>', `
-      float top = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), low = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-      float painted = smoothstep(.05, .2, top - low), rubber = 1. - smoothstep(.006, .02, top);
-      roughnessFactor = mix(mix(.5, .3, painted), .85, rubber);
-      #include <lights_physical_fragment>
-      material.clearcoat *= (.35 + .65 * painted) * (1. - .92 * rubber);`)
-      // soft fill so the shaded rear of the bike stays readable, plus a sky rim on the edges
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += (diffuseColor.rgb * .32 + .003 + vec3(.05, .065, .09) * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.)) * fill;`);
-  };
-  return m;
-}
+
+// Raw mesh axes: x forward, y sideways (+ right), -z up. rider = (hang -1..1, tuck 0..1, head turn -1..1)
+const BEND = `
+  { float up = -position.z, x = position.x;
+  float front = smoothstep(.12, .22, x) * (1. - smoothstep(.56, .64, up));
+  float body = smoothstep(.43, .64, up) * smoothstep(-.3, -.17, x) * (1. - front);
+  float knee = smoothstep(.07, .13, position.y * sign(rider.x)) * smoothstep(.2, .3, up) * (1. - smoothstep(.4, .5, up))
+    * smoothstep(-.27, -.18, x) * (1. - smoothstep(.02, .1, x));
+  float torso = body * (1. - smoothstep(0., .17, x) * (1. - smoothstep(.55, .63, up))) * (1. - smoothstep(.22, .25, x) * (1. - smoothstep(.6, .63, up)));
+  float side = abs(rider.x);
+  // torso pivots at the hips: sits up on the brakes, folds flat behind the screen on the straights
+  float a = (rider.y - .55) * .36 * torso, dx = x + .2, du = up - .43;
+  transformed.x += dx * cos(a) + du * sin(a) - dx;
+  transformed.z -= -dx * sin(a) + du * cos(a) - du;
+  // helmet looks into the corner
+  float head = smoothstep(.57, .63, up) * smoothstep(-.02, .07, x), t = rider.z * .42 * head, nx = x - .09;
+  transformed.x += nx * cos(t) - position.y * sin(t) - nx;
+  transformed.y += nx * sin(t) + position.y * cos(t) - position.y;
+  // hang off: hips and shoulders move inside, inside knee goes out and down
+  transformed.y += body * rider.x * .13 + knee * rider.x * .13;
+  transformed.z += body * side * .055 + knee * side * .025;
+  transformed.x += body * side * .02; }`;
+
 export async function loadGarage() {
   const src = (await new GLTFLoader().loadAsync('./vendor/Hero.glb')).scene;
+  const zone = { value: zoneTexture() };
   async function makeBike() {
     const g = new THREE.Group(), body = src.clone(), turn = new THREE.Group();
     turn.add(body); turn.rotation.y = Math.PI / 2; turn.scale.setScalar(1.87); turn.position.z = -.084; g.add(turn);
-    const accent = { value: new THREE.Color(0xc3121c) }, rider = { value: new THREE.Vector2(0, .5) }, fill = { value: 1 };
+    const u = { zone, rider: { value: new THREE.Vector3(0, .55, 0) }, fill: { value: 1 }, povMode: { value: 0 },
+      livery: { value: new THREE.Color(0x1238c8) }, trim: { value: new THREE.Color(0xf2f2f2) }, suit: { value: new THREE.Color(0x15171c) }, lid: { value: new THREE.Color(0x1746c9) } };
+    const materials = [];
     body.traverse(o => {
       if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
-      o.material = dress(o.material, accent, rider, fill);
+      const m = new THREE.MeshPhysicalMaterial();
+      THREE.MeshStandardMaterial.prototype.copy.call(m, o.material); m.defines = { STANDARD: '', PHYSICAL: '' };
+      m.clearcoat = 1; m.clearcoatRoughness = .08; m.normalScale.multiplyScalar(.7); m.metalness = Math.min(m.metalness, .5); m.envMapIntensity = 1;
+      for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 16;
+      m.onBeforeCompile = s => {
+        Object.assign(s.uniforms, u);
+        s.vertexShader = 'uniform vec3 rider;\nvarying vec3 vRaw;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRaw = position;' + BEND);
+        s.fragmentShader = 'uniform sampler2D zone;\nuniform vec3 livery, trim, suit, lid;\nuniform float fill, povMode;\nvarying vec3 vRaw;\n' + s.fragmentShader
+          .replace('#include <map_fragment>', `#include <map_fragment>
+          vec2 mk = texture2D(zone, vec2((vRaw.x + .7) / 1.3, -vRaw.z / .8)).rg;
+          // first person: hide the rider's own head and chest, keep arms, hands and legs
+          if (povMode > .5 && (mk.g > .5 || (vRaw.x > -.3 && ((-vRaw.z > .46 && vRaw.x < .02 && (mk.r > .5 || -vRaw.z > .52)) || (-vRaw.z > .555 && vRaw.x < .2))))) discard;
+          float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+          float blue = smoothstep(.01, .09, diffuseColor.b - diffuseColor.r * 1.25);
+          float white = smoothstep(.27, .45, lo) * (1. - smoothstep(.18, .34, (hi - lo) / (hi + .001))) * (1. - blue);
+          vec3 base = mix(mix(livery, suit, step(.5, mk.r)), lid, step(.5, mk.g));
+          vec3 second = mix(trim, livery, step(.5, mk.r));
+          float shade = clamp(diffuseColor.b * 1.5, 0., 1.);
+          diffuseColor.rgb = mix(diffuseColor.rgb, base * clamp(lo * 1.25, 0., 1.), white);
+          diffuseColor.rgb = mix(diffuseColor.rgb, second * shade, blue);`)
+          .replace('#include <lights_physical_fragment>', `
+          float painted = max(white, blue), rubber = 1. - smoothstep(.012, .05, hi);
+          float leather = step(.5, mk.r);
+          roughnessFactor = mix(mix(mix(roughnessFactor, .26, painted), .5, leather), .86, rubber);
+          #include <lights_physical_fragment>
+          material.clearcoat *= (.2 + .8 * painted) * (1. - .7 * leather) * (1. - rubber);`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += (diffuseColor.rgb * .14 + vec3(.05, .065, .09) * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.)) * fill;`);
+      };
+      o.material = m; materials.push(m);
       o.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-      o.customDepthMaterial.onBeforeCompile = s => { raw(s); s.uniforms.rider = rider; s.vertexShader = 'uniform vec2 rider;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + BEND); };
+      o.customDepthMaterial.onBeforeCompile = s => { s.uniforms.rider = u.rider; s.vertexShader = 'uniform vec3 rider;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + BEND); };
     });
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(.09, .028, .02), new THREE.MeshBasicMaterial({ color: 0x8a0808, toneMapped: false }));
+    // spin streaks seen through the spokes: soft arcs only, never a tyre
+    const c = document.createElement('canvas'); c.width = c.height = 256; const h = c.getContext('2d');
+    for (let i = 0; i < 26; i++) { h.strokeStyle = `rgba(150,160,175,${.25 + (i % 5) * .12})`; h.lineWidth = 2; h.beginPath(); h.arc(128, 128, 30 + (i * 37) % 95, i * 2.4, i * 2.4 + 1.6); h.stroke(); }
+    const blur = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+    const wheels = [[.69, .35, .2], [-.72, .31, .19]].map(([z, y, r]) => {
+      const w = new THREE.Mesh(new THREE.CircleGeometry(r, 48).rotateY(Math.PI / 2), blur); w.position.set(0, y, z); g.add(w); return w;
+    });
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(.07, .022, .015), new THREE.MeshBasicMaterial({ color: 0x8a0808, toneMapped: false }));
     lamp.position.set(0, .952, .765); g.add(lamp);
-    const rear = makeWheel(.321, .112), front = makeWheel(.296, .072);
-    rear.position.set(0, .322, .694); front.position.set(0, .294, -.724); g.add(rear, front);
+    const glow = new THREE.PointLight(0xff1a08, 0, 4); glow.position.set(0, .9, 1); g.add(glow);
+    const head = new THREE.SpotLight(0xeaf2ff, 0, 70, .45, .6, 1.2); head.position.set(0, .9, -.75); head.target.position.set(0, .1, -14); g.add(head, head.target);
+    const flame = new THREE.PointLight(0xff8a30, 0, 3); flame.position.set(.18, .45, .8); g.add(flame);
     g.rotation.order = 'YXZ';
-    return { group: g, wheels: [rear, front], fill, brake: on => lamp.material.color.setHex(on ? 0xff2a1a : 0x8a0808),
-      pose: (hang, tuck) => rider.value.set(Math.max(-1, Math.min(1, hang)), Math.max(0, Math.min(1, tuck))), livery: c => accent.value.set(c) };
+    return { group: g, wheels, fill: u.fill,
+      brake: on => { lamp.material.color.setHex(on ? 0xff2a1a : 0x8a0808); glow.intensity = on ? 2.5 : 0; },
+      pose: (hang, tuck, look = hang) => u.rider.value.set(THREE.MathUtils.clamp(hang, -1, 1), THREE.MathUtils.clamp(tuck, 0, 1), THREE.MathUtils.clamp(look, -1, 1)),
+      livery: (body, trim, suit, lid) => { u.livery.value.set(body); u.trim.value.set(trim); u.suit.value.set(suit); u.lid.value.set(lid); },
+      pov: on => u.povMode.value = +on,
+      effects: (speed, murk, pop) => { blur.opacity = Math.min(.4, speed / 70); head.intensity = murk * 60; flame.intensity = pop * 6; },
+      reflect: t => { for (const m of materials) if (m.envMap !== t) { m.envMap = t; m.needsUpdate = true; } } };
   }
   return { makeBike };
 }

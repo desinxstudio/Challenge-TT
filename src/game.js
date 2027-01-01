@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HDRLoader } from '../vendor/HDRLoader.js';
-import { createPov } from './pov.js';
+import { createPov, EYE } from './pov.js';
 import { skyDome } from './gfx.js';
 import { buildTrack, clamp, wrapAngle } from './track.js';
 import { createBike, stepBike } from './physics.js';
@@ -22,15 +22,31 @@ const R = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: tru
 R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.setSize(innerWidth, innerHeight);
 R.shadowMap.enabled = true; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = .72; document.body.prepend(R.domElement);
 R.shadowMap.type = THREE.PCFSoftShadowMap;
+const SHADOW = Math.min(4096, R.capabilities.maxTextureSize);
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .15, 40000);
 addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); R.setSize(innerWidth, innerHeight); });
 const draw = createFx(R);
 const sunDir = V(-.62, .56, .42).normalize(), sky = skyDome(sunDir); scene.add(sky);
 scene.fog = new THREE.Fog(0xb9c4cc, 150, 3200);
 const hemi = new THREE.HemisphereLight(0xb4d2ff, 0x5c5a38, .85); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffe2b4, 4.2); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 400 }); sun.shadow.bias = -.0005; sun.shadow.normalBias = .05; scene.add(sun, sun.target);
+const sun = new THREE.DirectionalLight(0xffe2b4, 4.2); sun.castShadow = true; sun.shadow.mapSize.set(SHADOW, SHADOW);
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 400 }); sun.shadow.bias = -.00025; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
 new HDRLoader().load('./vendor/env.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; scene.environment = t; scene.environmentIntensity = .7; });
+
+// live reflections: one cube face per frame of the surroundings, then handed to the bike's paint
+const cube = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType }), probe = new THREE.CubeCamera(.5, 4000, cube);
+let face = 0, probed = false;
+function reflections(visual) {
+  if ($('reflect').value !== '1') { visual.reflect(null); probed = false; return; }
+  probe.position.copy(visual.group.position); probe.position.y += 1;
+  if (probe.coordinateSystem !== R.coordinateSystem) { probe.coordinateSystem = R.coordinateSystem; probe.updateCoordinateSystem(); }
+  probe.updateMatrixWorld(true);
+  const shown = [visual.group.visible, blob.visible, guide.visible]; visual.group.visible = blob.visible = guide.visible = false;
+  R.setRenderTarget(cube, face); R.render(scene, probe.children[face]); R.setRenderTarget(null);
+  [visual.group.visible, blob.visible, guide.visible] = shown;
+  if (++face === 6) { face = 0; probed = true; cube.texture.needsPMREMUpdate = true; }
+  if (probed) visual.reflect(cube.texture);
+}
 
 // soft contact shadow that grounds the bike in any light
 const blob = (() => {
@@ -56,6 +72,10 @@ const bikes = [await garage.makeBike()];
 const ghost = { group: new THREE.Group(), wheels: [], pose() {} };
 const rivals = [];
 rivals.forEach((r, i) => r.livery(new THREE.Color().setHSL(i * .17, .5, .65), new THREE.Color().setHSL(i * .17 + .08, .8, .45)));
+const COLOURS = ['paint', 'trim', 'suit', 'helmet'];
+const paintJob = () => bikes[0].livery(...COLOURS.map(id => $(id).value));
+COLOURS.forEach(id => { $(id).value = store.get('colour.' + id, $(id).value); $(id).oninput = () => { store.set('colour.' + id, $(id).value); paintJob(); }; });
+paintJob();
 for (const b of [...bikes, ghost, ...rivals]) { b.group.visible = false; scene.add(b.group); }
 
 const option = (id, value, label) => $(id).add(new Option(label, value));
@@ -107,7 +127,7 @@ function startSession() {
   const number = practice || mode === 'trial' ? 1 : clamp(Math.round(+$('number').value) || 1, 1, 20);
   const bike = createBike(track, cls, params(), from, -1);
   const field = new Field(track, { cls, weather, water: WEATHER[weather].water, count: 20, playerNumber: number, laps: practice ? 99 : laps, solo: practice || mode === 'trial', pace: +$('pace').value, seed: 1 + (Date.now() % 100000) });
-  const visual = bikes[c.model]; bikes.forEach(b => b.group.visible = false); visual.group.visible = true; visual.livery($('paint').value, $('helmet').value);
+  const visual = bikes[c.model]; bikes.forEach(b => b.group.visible = false); visual.group.visible = true; paintJob();
   ghost.group.visible = false; rivals.forEach(r => r.group.visible = false);
   S = { mode, event, cls, weather, laps: practice ? 0 : laps, bike, field, visual, practice, clock: -5, lapStart: 0, lap: 1, prog: practice ? from : 0, startProg: practice ? from : 0, lastS: bike.s,
     profile: speedProfile(track, cls, weather, WEATHER[weather].water, .66, .68, bike.setup.tyre), best: store.get('best.' + event), rec: [], recT: 0, flash: null, split: null, board: [], done: false, crashT: 0, pit: 0, beeps: 9, hang: 0, tuck: .3, wheel: 0, finishing: 0, camT: 0 };
@@ -252,7 +272,7 @@ function simulate(dt, inp) {
 // ---------------------------------------------------------------- drawing
 const look = V(), D = new THREE.Object3D(), colour = new THREE.Color();
 function place(visual, x, y, z, heading, lean, slope, pitch, wheel) {
-  visual.group.position.set(x, y + Math.sin(pitch) * .68, z); if (visual === S?.visual) { blob.position.set(x, y + .025, z); blob.rotation.set(Math.atan(slope), -heading, 0, 'YXZ'); blob.visible = S.view !== 2; } visual.group.rotation.set(Math.atan(slope) + pitch, -heading, -lean);
+  visual.group.position.set(x, y + Math.sin(pitch) * .68, z); if (visual === S?.visual) { blob.position.set(x, y + .025, z); blob.rotation.set(Math.atan(slope), -heading, 0, 'YXZ'); blob.visible = true; } visual.group.rotation.set(Math.atan(slope) + pitch, -heading, -lean);
   visual.wheels.forEach(w => w.rotation.x = -wheel);
 }
 function drawGuide() {
@@ -271,8 +291,8 @@ function cameraFor(b, visual, dt) {
   const shake = b.crash ? (Math.random() - .5) * Math.max(0, .5 - S.crashT * .12) : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00009 + b.susF * .25;
   g.updateMatrixWorld(true);
   if (view === 2) {
-    cam.position.copy(g.localToWorld(V(S.hang * .08, 1.2 - S.tuck * .07, -.3)));
-    look.copy(cam.position).addScaledVector(f, 20); look.y -= 1.5 + S.tuck * .3;
+    cam.position.copy(g.localToWorld(V(EYE.x + S.hang * .11, EYE.y - (S.tuck - .55) * .07, EYE.z - (S.tuck - .55) * .04)));
+    look.copy(cam.position).addScaledVector(f, 20); look.y -= 5.6 + (S.tuck - .55) * .8;
   } else {
     S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);
     const [back0, up, side, ahead] = { 0: [3.1, 1.55, 0, 11], 1: [2.4, 1.25, 0, 11], 3: [7, 2.8, 0, 14], 4: [-4.2, 1.2, 0, 0], 5: [.2, 1.1, 3.6, 0] }[view], back = back0 + S.lag;
@@ -286,10 +306,10 @@ function cameraFor(b, visual, dt) {
   }
   cam.position.y += shake;
   cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? Math.sin(S.crashT * 11) * .5 * Math.exp(-S.crashT * 2) : b.phi * (view === 2 ? .65 : .22)); cam.lookAt(look);
-  cam.fov = view === 2 ? 70 + b.v * .12 : 66 + b.v * .24; cam.updateProjectionMatrix();
-  visual.group.visible = view !== 2;
+  cam.fov = view === 2 ? 80 + b.v * .08 : 66 + b.v * .24; cam.near = view === 2 ? .05 : .15; cam.updateProjectionMatrix();
+  visual.group.visible = true; visual.pov(view === 2);
   S.view = view;
-  if (view === 2) pov.update(b, g, { paint: document.getElementById('paint').value || '#c3121c', suit: document.getElementById('helmet').value || '#1746c9' }, b.crash ? 0 : b.phi * .15); else pov.hide();
+  if (view === 2) pov.update(b, visual, S.weather); else pov.hide();
 }
 function atmosphere(x, y, z, dt) {
   weatherLook(S.weather, y);
@@ -339,7 +359,7 @@ function drawReplay(dt) {
   replay.t += dt; if (replay.t >= (S.rec.length - 1) * .05) replay.t = 0;
   const i = Math.floor(replay.t / .05), a = S.rec[i], v = S.visual;
   place(v, a.x, a.y, a.z, a.h, a.phi, track.slopeAt(a.s), a.pitch, a.s / .31); v.pose(clamp(a.phi * 1.3, -1, 1), .5);
-  v.group.visible = true; pov.hide(); rivals.forEach(r => r.group.visible = false); ghost.group.visible = false; guide.count = 0;
+  v.group.visible = true; v.pov(false); pov.hide(); reflections(v); rivals.forEach(r => r.group.visible = false); ghost.group.visible = false; guide.count = 0;
   // trackside television cameras every 180 m
   const post = Math.floor(a.s / 180) * 180 + 120, p = track.pos(post, (Math.floor(a.s / 180) % 2 ? 1 : -1) * (track.W[Math.floor(post / track.ds) % track.N] / 2 + .5));
   cam.position.set(p.x, p.y + 2.6, p.z); cam.up.set(0, 1, 0); cam.lookAt(a.x, a.y + .8, a.z);
@@ -362,8 +382,14 @@ R.setAnimationLoop(now => {
     for (let i = 0; i < n && !S.done; i++) simulate(dt / n, inp);
     if (S.flash && (S.flash.time -= dt) <= 0) S.flash = null;
     if (S.finishing > 0 && (S.finishing -= dt) <= 0 && !S.done) result();
-    S.hang += (clamp(b.phi * 1.3, -1, 1) * Math.min(1, b.v / 15) - S.hang) * Math.min(1, dt * 3.2);
-    S.tuck += ((inp.tuck ? 1 : inp.brake ? 0 : .35 + Math.min(.55, b.v / 110)) - S.tuck) * Math.min(1, dt * 4);
+    // the rider moves first: weight goes inside as soon as a corner is asked for, then the bike follows
+    const wantHang = clamp((b.phi * .55 + (b.target || 0) * .45) * 1.5, -1, 1) * Math.min(1, b.v / 15);
+    S.hang += (wantHang - S.hang) * Math.min(1, dt * 4.5);
+    const flat = inp.tuck || (inp.throttle > .8 && Math.abs(b.phi) < .15 && b.v > 45);
+    const wantTuck = inp.brake > .2 ? 0 : flat ? 1 : .4 + Math.min(.3, b.v / 200) - Math.abs(b.phi) * .15;
+    S.tuck += (wantTuck - S.tuck) * Math.min(1, dt * (inp.brake > .2 ? 6 : 3.5));
+    S.look = (S.look || 0) + (clamp((b.target || 0) * 1.8, -1, 1) - (S.look || 0)) * Math.min(1, dt * 5);
+    S.pop = b.event === 'shift' || b.blip > 0 ? 1 : Math.max(0, (S.pop || 0) - dt * 9);
     S.wheel += Math.min(b.v / .31, 19) * dt; // capped so the spokes never appear to stop or run backwards
     S.recT += dt; while (S.recT >= .05 && S.clock > 0 && !S.done) { S.recT -= .05; if (S.rec.length < 40000) S.rec.push({ t: S.clock, s: b.s, d: b.d, x: b.x, y: b.y, z: b.z, h: b.h, phi: b.phi, pitch: b.pitch }); }
     if (!S.done) audio.update(b, { water: WEATHER[S.weather].water });
@@ -377,8 +403,9 @@ R.setAnimationLoop(now => {
   }
   if (b.crash) hop += Math.abs(Math.sin(roll)) * .36;
   place(v, b.x, b.y - (b.susF + b.susR) * .3 + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .5, S.wheel);
-  v.pose(S.hang, S.tuck); v.brake(b.bf > .1 || b.br > .1);
-  cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
+  const shiver = Math.sin(performance.now() * .031) * Math.min(1, b.v / 60) * .012;
+  v.pose(S.hang, S.tuck + shiver + b.susF * .6, S.look || 0); v.effects(b.v, sky.material.uniforms.murk.value, S.pop || 0); v.brake(b.bf > .1 || b.br > .1);
+  cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt); reflections(v);
   const surge = Math.max(0, b.ax || 0) * Math.min(1, b.v / 20);
   draw(scene, cam, $('blur').value === '1' && !paused && !b.crash ? b.v + surge * 3 : 0, S.view === 2);
   if (!paused) drawHud();

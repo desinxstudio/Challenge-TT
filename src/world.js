@@ -14,8 +14,8 @@ export function createWorld(scene, track, origin) {
   const [LAT0, LON0] = origin, MX = 111320 * Math.cos(LAT0 * Math.PI / 180);
   const toXZ = (la, lo) => [(lo - LON0) * MX, -(la - LAT0) * 111230];
   const TL = new THREE.TextureLoader();
-  const image = (name, rx = 1, ry = 1) => { const t = TL.load(`./vendor/${name}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
-  const paint = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const image = (name, rx = 1, ry = 1) => { const t = TL.load(`./vendor/${name}`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
+  const paint = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
   let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const mat = o => new THREE.MeshStandardMaterial({ roughness: .92, ...o });
   const flat = o => new THREE.MeshLambertMaterial(o);
