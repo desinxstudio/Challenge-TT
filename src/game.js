@@ -68,10 +68,15 @@ function specs() {
 }
 ['mode', 'event'].forEach(id => $(id).onchange = () => { if ($('mode').value === 'qualifying') $('laps').value = '1'; $('event').disabled = $('mode').value === 'career'; specs(); });
 specs();
+CAMERAS.forEach((n, i) => option('view', i, n));
+$('view').onchange = () => camera = +$('view').value;
+$('hud').onchange = () => hudMode = +$('hud').value;
+$('guide').onchange = () => showGuide = $('guide').value === '1' && (!S || S.practice);
+$('sound').onchange = () => audio?.mute();
 
 // ---------------------------------------------------------------- session state
 const keys = {}; let audio, S = null, replay = null, camera = 0, hudMode = 0, showGuide = true, paused = true, pad = {};
-const params = () => ({ suspension: $('suspension').value, gearing: $('gearing').value, tyre: $('tyre').value, tc: +$('tc').value, abs: $('abs').value === '1', brakeForce: +$('brakeForce').value, brakeBias: +$('brakeBias').value });
+const params = () => ({ suspension: $('suspension').value, gearing: $('gearing').value, tyre: $('tyre').value, tc: +$('tc').value, abs: $('abs').value === '1', brakeForce: +$('brakeForce').value, brakeBias: +$('brakeBias').value, real: $('crashes').value === '1' });
 const flash = (text, colour = '#fff', time = 2) => { if (S) S.flash = { text, colour, time }; };
 
 function weatherLook(name, altitude) {
@@ -98,9 +103,10 @@ function startSession() {
   ghost.group.visible = false; rivals.forEach(r => r.group.visible = false);
   S = { mode, event, cls, weather, laps: practice ? 0 : laps, bike, field, visual, practice, clock: -5, lapStart: 0, lap: 1, prog: practice ? from : 0, startProg: practice ? from : 0, lastS: bike.s,
     profile: speedProfile(track, cls, weather, WEATHER[weather].water, .66, .68, bike.setup.tyre), best: store.get('best.' + event), rec: [], recT: 0, flash: null, split: null, board: [], done: false, crashT: 0, pit: 0, beeps: 9, hang: 0, tuck: .3, wheel: 0, finishing: 0, camT: 0 };
-  if (practice) { showGuide = true; S.clock = -3; } else showGuide = false;
+  if (practice) S.clock = -3;
+  showGuide = $('guide').value === '1';
   replay = null; paused = false; $('menu').style.display = 'none'; $('result').textContent = ''; $('resume').hidden = false; $('replay').hidden = true;
-  const first = !audio; audio ||= createAudio(); audio.resume(); if (first) audio.start();
+  const first = !audio; audio ||= createAudio(); audio.resume(); if (first) { audio.start(); if ($('sound').value === '0') audio.mute(); }
   weatherLook(weather, bike.y);
   world.update(bike.s, bike.x, bike.z, 99);
 }
@@ -146,12 +152,12 @@ function input() {
 function act(code) {
   if (code === 'Escape') { if (replay) { replay = null; menu(true); } else if (S && !S.done) menu(!paused); return; }
   if (!S || paused && code !== 'KeyV') return;
-  if (code === 'KeyC') { camera = (camera + 1) % CAMERAS.length; flash('Camera: ' + CAMERAS[camera], '#fff', 1); }
-  if (code === 'KeyH') hudMode = (hudMode + 1) % 3;
-  if (code === 'KeyG') { if (S.practice) showGuide = !showGuide; else flash('Guide is for practice only', '#fff', 1); }
+  if (code === 'KeyC') { camera = (camera + 1) % CAMERAS.length; $('view').value = camera; flash('Camera: ' + CAMERAS[camera], '#fff', 1); }
+  if (code === 'KeyH') $('hud').value = hudMode = (hudMode + 1) % 3;
+  if (code === 'KeyG') { if (S.practice) { showGuide = !showGuide; $('guide').value = showGuide ? '1' : '0'; } else flash('Guide is for practice only', '#fff', 1); }
   if (code === 'KeyX') keys.shift = 1;
   if (code === 'KeyZ') keys.shift = -1;
-  if (code === 'KeyM') audio?.mute();
+  if (code === 'KeyM') $('sound').value = $('sound').value === '1' ? (audio?.mute(), '0') : (audio?.mute(), '1');
   if (code === 'KeyR' && S.practice) recover(-60);
   if (code === 'KeyV') { if (replay) { replay = null; menu(S.done); } else if (S.rec.length > 20) { replay = { t: Math.max(0, S.rec.length * .05 - 120) }; paused = false; $('menu').style.display = 'none'; } }
 }
@@ -168,8 +174,8 @@ $('replay').onclick = () => { $('replay').blur(); paused = false; act('KeyV'); }
 function recover(offset) {
   const b = S.bike, p = track.pos(b.s + offset, track.lerpAt(track.line, b.s + offset));
   S.prog += offset; S.lastS = ((b.s + offset) % track.length + track.length) % track.length;
-  Object.assign(b, { crash: null, x: p.x, z: p.z, y: p.y, h: p.h, s: S.lastS, i: Math.round(S.lastS / track.ds) % track.N, d: 0, v: 0, vy: 0, phi: 0, phid: 0, slip: 0, lock: 0, over: 0, pitch: 0, pitchV: 0, air: 0, gear: 1, damage: 0 });
-  S.crashT = 0;
+  Object.assign(b, { crash: null, x: p.x, z: p.z, y: p.y, h: p.h, s: S.lastS, i: Math.round(S.lastS / track.ds) % track.N, d: 0, v: 0, vy: 0, phi: 0, phid: 0, slip: 0, lock: 0, over: 0, pitch: 0, pitchV: 0, air: 0, gear: 1, damage: 0, strain: 0, clutch: 0 });
+  S.crashT = 0; S.spin = 0;
 }
 function simulate(dt, inp) {
   const b = S.bike, f = S.field;
@@ -178,17 +184,24 @@ function simulate(dt, inp) {
   if (before < 0) {
     const n = Math.ceil(-S.clock);
     if (n < S.beeps && n >= 0 && n <= 3) { S.beeps = n; audio.beep(n === 0); }
-    if (S.clock < 0) { flash(n > 3 ? `Number ${f.player.number} to the line` : String(n), '#ffd23f', .2); b.thr = inp.throttle; b.rpm = 2000 + inp.throttle * 7000; return; }
+    if (S.clock < 0) { flash(n > 3 ? `Number ${f.player.number} to the line` : String(n), '#ffd23f', .2); b.thr = inp.throttle; b.thr = inp.throttle; b.rpm += clamp(1800 + inp.throttle * 7200 - b.rpm, -6000 * dt, 9000 * dt); b.clutch = b.rpm; return; }
     flash('GO', '#59e08a', 1);
   }
   if (S.pit > 0) { S.pit -= dt; b.v = 0; flash(`Pit stop: refuelling ${Math.ceil(S.pit)} s`, '#ffd23f', .2); return; }
-  if (b.crash) { // the machine slides to rest; no injury is depicted
-    S.crashT += dt; const v = Math.max(0, b.crash.v * (1 - S.crashT / 1.8));
-    if (b.crash.type !== 'collision') { b.x += Math.sin(b.h) * v * dt; b.z -= Math.cos(b.h) * v * dt; const n = track.near(b.x, b.z, 60); if (!n || n.dist > track.W[n.i] / 2 + track.V[n.i]) { b.x -= Math.sin(b.h) * v * dt; b.z += Math.cos(b.h) * v * dt; b.crash.v = 0; } }
-    b.v = v;
-    if (S.crashT > 3.5) {
+  if (b.crash) { // bike tumbles, bounces off walls and scrubs speed; no injury is depicted
+    S.crashT += dt; const c = b.crash, v = c.v = Math.max(0, c.v - (c.type === 'lowside' ? 9 : 14) * dt);
+    b.x += Math.sin(b.h) * v * dt; b.z -= Math.cos(b.h) * v * dt; b.v = v; S.spin = (S.spin || 0) + v * dt * .2;
+    const at = track.locate(b.x, b.z, b.i), edge = track.W[at.i] / 2 + track.V[at.i] - .35;
+    b.i = at.i; b.s = at.s; b.d = at.d; b.y = track.lerpAt(track.Y, at.s);
+    if (Math.abs(at.d) > edge) {
+      const side = Math.sign(at.d), p = track.pos(at.s, side * (edge - .1));
+      b.x = p.x; b.z = p.z; b.h = 2 * track.headingAt(at.s) - b.h; c.v *= .6; if (v > 4) audio.event('scrape');
+    }
+    let moved = b.s - S.lastS; if (moved < -track.length / 2) moved += track.length; if (moved > track.length / 2) moved -= track.length;
+    S.lastS = b.s; S.prog += moved;
+    if (S.crashT > 4.5) {
       if (S.practice || S.mode === 'trial') recover(-100);
-      else finish('RETIRED', [b.crash.why, `at ${track.whereAt(b.s)}, lap ${S.lap}.`]);
+      else finish('RETIRED', [c.why, `at ${track.whereAt(b.s)}, lap ${S.lap}.`]);
     }
     return;
   }
@@ -245,25 +258,26 @@ function drawGuide() {
   guide.count = n; guide.instanceMatrix.needsUpdate = true; if (guide.instanceColor) guide.instanceColor.needsUpdate = true;
 }
 function cameraFor(b, visual, dt) {
+  const view = b.crash && S.crashT > .6 ? 0 : camera; // throw the rider out of the cockpit to watch the crash
   const slope = track.slopeAt(b.s), rh = track.headingAt(b.s), h = b.h + wrapAngle(rh - b.h) * .25, f = V(Math.sin(h), slope, -Math.cos(h)), g = visual.group;
-  const shake = b.crash ? 0 : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00006 + b.susF * .25;
+  const shake = b.crash ? (Math.random() - .5) * Math.max(0, .5 - S.crashT * .12) : (Math.sin(performance.now() * .05) + Math.sin(performance.now() * .083)) * b.v * .00006 + b.susF * .25;
   g.updateMatrixWorld(true);
-  if (camera === 2) {
+  if (view === 2) {
     cam.position.copy(g.localToWorld(V(S.hang * .08, 1.2 - S.tuck * .07, -.3)));
     look.copy(cam.position).addScaledVector(f, 20); look.y -= 1.5 + S.tuck * .3;
   } else {
     S.lag = (S.lag || 0) + (clamp((b.ax || 0) * .07, -.6, .7) - (S.lag || 0)) * Math.min(1, dt * 3);
-    const [back0, up, side, ahead] = { 0: [3.5, 1.85, 0, 12], 1: [2.6, 1.4, 0, 12], 3: [7, 2.8, 0, 14], 4: [-4.2, 1.2, 0, 0], 5: [.2, 1.1, 3.6, 0] }[camera], back = back0 + S.lag;
+    const [back0, up, side, ahead] = { 0: [3.5, 1.85, 0, 12], 1: [2.6, 1.4, 0, 12], 3: [7, 2.8, 0, 14], 4: [-4.2, 1.2, 0, 0], 5: [.2, 1.1, 3.6, 0] }[view], back = back0 + S.lag;
     cam.position.set(g.position.x, g.position.y, g.position.z).addScaledVector(f, -back); cam.position.y += up; cam.position.x -= Math.cos(h) * b.phi * .35; cam.position.z -= Math.sin(h) * b.phi * .35;
     cam.position.x += Math.cos(h) * side; cam.position.z += Math.sin(h) * side;
     const n = track.near(cam.position.x, cam.position.z, 30); if (n) cam.position.y = Math.max(cam.position.y, track.Y[n.i] + .9);
     look.copy(g.position).addScaledVector(f, ahead); look.y += .25;
   }
   cam.position.y += shake;
-  cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? 0 : b.phi * (camera === 2 ? .65 : .22)); cam.lookAt(look);
-  cam.fov = camera === 2 ? 70 + b.v * .12 : 66 + b.v * .24; cam.updateProjectionMatrix();
+  cam.up.set(0, 1, 0).applyAxisAngle(f.normalize(), b.crash ? Math.sin(S.crashT * 11) * .5 * Math.exp(-S.crashT * 2) : b.phi * (view === 2 ? .65 : .22)); cam.lookAt(look);
+  cam.fov = view === 2 ? 70 + b.v * .12 : 66 + b.v * .24; cam.updateProjectionMatrix();
   visual.group.visible = camera !== 2;
-  if (camera === 2) pov.update(b, g, { paint: document.getElementById('paint').value || '#c3121c', suit: document.getElementById('helmet').value || '#1746c9' }, b.crash ? 0 : b.phi * .15); else pov.hide();
+  if (view === 2) pov.update(b, g, { paint: document.getElementById('paint').value || '#c3121c', suit: document.getElementById('helmet').value || '#1746c9' }, b.crash ? 0 : b.phi * .15); else pov.hide();
 }
 function atmosphere(x, y, z, dt) {
   weatherLook(S.weather, y);
@@ -303,10 +317,10 @@ function drawHud() {
     const index = f.player.splits.length - 1, rows = f.board(index), lead = rows[0].t, at = rows.findIndex(r => r.r.me), from = clamp(at - 3, 0, Math.max(0, rows.length - 7));
     board = rows.slice(from, from + 7).map((r, i) => ({ me: r.r.me, pos: index < 0 ? '–' : r.t == null ? '·' : from + i + 1, name: `#${r.r.number} ${r.r.name}`, gap: index < 0 || r.t == null ? '' : r.t === lead ? fmt(r.t) : `+${(r.t - lead).toFixed(1)}` }));
   }
-  hud.draw({ pov: camera === 2, mode: hudMode, bike: b, clock: S.clock, lapClock: S.clock - S.lapStart, lap: S.lap, laps: S.laps, dist: S.prog - S.startProg, board, split: S.split,
+  hud.draw({ pov: S.view === 2, mode: hudMode, bike: b, clock: S.clock, lapClock: S.clock - S.lapStart, lap: S.lap, laps: S.laps, dist: S.prog - S.startProg, board, split: S.split,
     others: rivals.filter(r => r.group.visible).length ? f.riders.filter(r => !r.done && f.clock >= r.start) : [],
-    corner: { here: track.whereAt(b.s), next: next.name, distance, speed: S.practice ? Math.round(speed * 3.6 / 5) * 5 : 0 },
-    flash: S.flash, assist: $('assist').value === '1', fade: b.crash ? (S.crashT - 2) / 1.2 : 0,
+    corner: { here: track.whereAt(b.s), next: next.name, distance, speed: S.practice && showGuide ? Math.round(speed * 3.6 / 5) * 5 : 0 },
+    flash: S.flash, assist: $('assist').value === '1', fade: b.crash ? (S.crashT - 3.4) / 1 : 0,
     title: S.practice ? 'PRACTICE · R reset · G guide' : `${EVENTS[S.event].name.toUpperCase()} · No. ${f.player.number}` });
 }
 function drawReplay(dt) {
@@ -342,11 +356,18 @@ R.setAnimationLoop(now => {
     S.recT += dt; while (S.recT >= .05 && S.clock > 0 && !S.done) { S.recT -= .05; if (S.rec.length < 40000) S.rec.push({ t: S.clock, s: b.s, d: b.d, x: b.x, y: b.y, z: b.z, h: b.h, phi: b.phi, pitch: b.pitch }); }
     if (!S.done) audio.update(b, { water: WEATHER[S.weather].water });
   } else if (pad) input();
-  const slide = b.crash ? Math.min(1.45, Math.abs(b.crash.phi ?? b.phi) + S.crashT * 2.5) * Math.sign(b.crash.phi || b.phi || 1) : b.phi;
-  place(v, b.x, b.y - (b.susF + b.susR) * .3, b.z, b.h + (b.crash ? 0 : Math.sign(b.phi) * b.slip), slide, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .25, S.wheel);
+  let roll = b.phi, yaw = b.crash ? 0 : Math.sign(b.phi) * b.slip, hop = 0;
+  if (b.crash) {
+    const side = Math.sign(b.crash.phi || b.phi || 1), t = S.crashT, moving = b.crash.v > 3;
+    yaw = side * S.spin * .35;
+    if (b.crash.type === 'lowside') roll = side * Math.min(1.45, Math.abs(b.crash.phi) + t * 3);
+    else { roll = moving ? side * S.spin : side * 1.45; hop = Math.abs(Math.sin(t * 6)) * Math.min(1.8, b.crash.v * .05) * Math.exp(-t * .8); }
+  }
+  place(v, b.x, b.y - (b.susF + b.susR) * .3 + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .25, S.wheel);
   const ax = S.field.player.b?.ax || 0; v.pose(S.hang, Math.max(-.5, Math.min(1, S.tuck + ax * .05))); v.brake(ax < -2);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt);
-  draw(scene, cam, camera === 2 ? 0 : b.v);
+  const surge = Math.max(0, b.ax || 0) * Math.min(1, b.v / 20);
+  draw(scene, cam, $('blur').value === '1' && !paused && !b.crash ? b.v + surge * 3 : 0, S.view === 2);
   if (!paused) drawHud();
 });
 // handy for tuning from the console; advance() runs the simulation without drawing

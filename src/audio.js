@@ -36,17 +36,17 @@ export function createAudio() {
     load(name).then(buf => { src.buffer = buf; src.start(); });
     engine[name] = { src, g, hz };
   }
-  const startUp = load('start'), gearChange = load('shift');
+  const startUp = load('start'), intake = chain(loop(), 'bandpass', 300, 1.6);
   let smooth = IDLE_REVS, hz = IDLE_HZ, thr = 0;
   return {
     resume: () => ac.resume(),
     mute: () => set(master.gain, master.gain.value > .1 ? 0 : .5),
-    silence() { set(bus.gain, 0); for (const c of [wind, road, squeal, rain]) set(c.g.gain, 0); },
+    silence() { set(bus.gain, 0); for (const c of [intake, wind, road, squeal, rain]) set(c.g.gain, 0); },
     /** The start-up flare from the recording, once per session. */
     start() { startUp.then(buf => { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = .6; s.connect(g).connect(master); s.start(); }); },
     beep: (go) => hit(go ? 1200 : 700, .35, go ? .6 : .15, 'square'),
-    event(name) { if (name === 'shift' && thr > .5) gearChange.then(buf => { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = .7; s.connect(g).connect(master); s.start(); });
-      else if (name === 'shift') thud(.2, 1800); if (name === 'land') { thud(.9, 260); hit(60, .6, .3); } if (name === 'scrape') thud(.5, 3000); if (name === 'crash') { thud(1.4, 1200); hit(48, .9, .7); } },
+    // no sample on gear changes: a quickshifter is just a very short ignition cut, with no backfire
+    event(name) { if (name === 'land') { thud(.9, 260); hit(60, .6, .3); } if (name === 'scrape') thud(.5, 3000); if (name === 'crash') { thud(1.4, 1200); hit(48, .9, .7); } },
     update(b, { water = 0 } = {}) {
       const revs = Math.min(1, b.rpm / b.c.redline); thr = b.thr;
       smooth += (revs - smooth) * .25; // no zipper jumps on gear changes
@@ -59,7 +59,8 @@ export function createAudio() {
         set(k.g.gain, Math.sqrt(level[name])); // equal-power crossfade
         set(k.src.playbackRate, Math.min(2.4, Math.max(.4, hz / k.hz)));
       }
-      set(bus.gain, (.9 + thr * .6 + smooth * .3) * (b.cut > 0 ? .35 : 1));
+      set(bus.gain, (.9 + thr * .6 + smooth * .3) * (b.cut > 0 ? .55 : 1));
+      set(intake.f.frequency, 120 + hz * .6); set(intake.g.gain, on * revs * .09); // airbox roar under load
       const v = b.v / 85; set(wind.f.frequency, 250 + v * 1600); set(wind.g.gain, v * v * .05); // kept low so it does not mask the high notes
       set(road.g.gain, b.air > 0 ? 0 : Math.min(.07, v * .07) * (Math.abs(b.d) > 4 ? 2 : 1));
       set(squeal.g.gain, Math.min(.35, b.slip * .9 + (b.absActive ? .05 : 0) + (b.lock > 0 ? .2 : 0)));

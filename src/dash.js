@@ -69,8 +69,20 @@ export function drawGauge(h, cx, cy, R, b) {
   h.restore();
 }
 
-/** The cockpit screen: 512 x 256 canvas. */
+/** The cockpit cluster: analogue tacho beside a white LCD, on a 512 x 256 canvas. */
 export function drawDash(h, b) {
-  h.fillStyle = '#05070a'; h.fillRect(0, 0, 512, 256);
-  drawGauge(h, 256, 132, 120, b);
+  const text = (t, x, y, px, col) => { h.fillStyle = col; h.textAlign = 'center'; h.textBaseline = 'middle'; h.font = `700 ${px}px ${FONT}`; h.fillText(t, x, y); };
+  const angle = rpm => A0 + Math.min(1, rpm / 16000) * SWEEP;
+  h.fillStyle = '#0a0b0d'; h.fillRect(0, 0, 512, 256);
+  h.fillStyle = '#15171b'; h.beginPath(); h.arc(150, 128, 122, 0, 7); h.fill();
+  h.lineWidth = 12; h.strokeStyle = '#d8141c'; h.beginPath(); h.arc(150, 128, 108, angle(b.c.redline * .92), angle(16000)); h.stroke();
+  h.strokeStyle = '#fff';
+  for (let i = 0; i <= 32; i++) { const a = angle(i * 500), r = i % 2 ? 104 : 94; h.lineWidth = i % 2 ? 2 : 4; h.beginPath(); h.moveTo(150 + Math.cos(a) * r, 128 + Math.sin(a) * r); h.lineTo(150 + Math.cos(a) * 116, 128 + Math.sin(a) * 116); h.stroke(); }
+  for (let n = 0; n <= 16; n += 2) { const a = angle(n * 1000); text(n, 150 + Math.cos(a) * 75, 128 + Math.sin(a) * 75, 26, '#fff'); }
+  text('x1000 r/min', 150, 166, 17, '#aaa');
+  h.save(); h.translate(150, 128); h.rotate(angle(b.rpm)); h.fillStyle = '#ff3b30'; h.fillRect(-18, -3, 124, 6); h.restore();
+  h.fillStyle = '#dfe6dc'; h.fillRect(292, 40, 200, 176);
+  text(String(Math.round(b.v * 3.6)), 392, 96, 86, '#101410'); text('km/h', 392, 142, 22, '#101410');
+  text(b.v < .5 ? 'N' : String(b.gear), 342, 184, 52, '#101410'); text(b.tcActive ? 'TC!' : `TC ${b.setup.tc}`, 440, 184, 26, '#101410');
+  h.fillStyle = b.rpm > b.c.redline * .93 ? '#ff2a2a' : '#331010'; h.beginPath(); h.arc(270, 26, 13, 0, 7); h.fill();
 }

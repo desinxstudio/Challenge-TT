@@ -51,8 +51,11 @@ export function stepBike(track, b, inp, weather, dt) {
   // ---- powertrain
   const overall = c.ratios[b.gear - 1] * c.final / GEARING[set.gearing];
   const wheelRpm = b.v / RW * overall * 60 / (2 * Math.PI);
-  const launch = c.redline * .55;
-  b.rpm = Math.max(wheelRpm, b.gear === 1 ? IDLE + (launch - IDLE) * b.thr : IDLE);
+  const launch = c.redline * .62;
+  // clutch slip off the line: the crank has inertia, so revs build instead of jumping to launch speed
+  const free = b.gear === 1 ? IDLE + (launch - IDLE) * b.thr : IDLE;
+  b.clutch = Math.min(free, (b.clutch ?? IDLE) + 8000 * dt);
+  b.rpm = Math.max(wheelRpm, b.clutch);
   if (inp.manual) {
     if (inp.shift > 0 && b.gear < 6) { b.gear++; b.cut = .06; b.event = 'shift'; }
     if (inp.shift < 0 && b.gear > 1 && wheelRpm * c.ratios[b.gear - 2] / c.ratios[b.gear - 1] < c.redline * 1.03) { b.gear--; b.event = 'shift'; }
@@ -90,7 +93,7 @@ export function stepBike(track, b, inp, weather, dt) {
   if (b.slip > .62) return crash(b, 'lowside', 'Lowside: too much throttle while leaned over');
   drive = Math.min(drive, Math.max(0, rearCap) * 1.02);
   // lean-sensitive traction control: keep enough front grip to hold the line
-  if (set.tc > 0 && grounded && b.v > 6) {
+  if (!set.real && set.tc > 0 && grounded && b.v > 6) {
     const need = Math.min(.97, (Math.tan(Math.min(1, Math.abs(b.phi))) + .25) / Math.max(.1, muNow));
     const axMax = muNow * G * Math.sqrt(Math.max(0, 1 - need * need) / .8);
     const most = m * Math.max(2.5, axMax) + .5 * RHO * c.cdA * b.v * b.v;
@@ -111,7 +114,7 @@ export function stepBike(track, b, inp, weather, dt) {
   } else b.lock = 0;
   if (b.lock > (Math.abs(b.phi) > .2 ? .12 : .45)) return crash(b, 'lowside', 'Front wheel locked');
   // cornering ABS: ease the brakes to leave the tyres enough to hold the lean
-  if (set.abs && grounded && b.v > 8) {
+  if (!set.real && set.abs && grounded && b.v > 8) {
     const lean = Math.max(Math.abs(b.phi), inp.assist ? Math.abs(b.target || 0) : 0);
     const need = Math.min(.95, (Math.tan(Math.min(1, lean)) + .35) / Math.max(.1, muNow));
     const most = m * Math.max(3, muNow * G * Math.sqrt((1 - need * need) / .8));
@@ -141,7 +144,7 @@ export function stepBike(track, b, inp, weather, dt) {
   // ---- steering and lean
   const agility = c.roll * sus.agility * (1 - .2 * b.damage) / (1 + b.v / 140);
   const gripAcc = muNow * G * Math.sqrt(Math.max(.05, 1 - (Math.min(Math.abs(ax), muNow * G) / Math.max(.1, muNow * G)) ** 2 * .8));
-  const limit = Math.atan(Math.min(mu * .76, Math.max(.2, gripAcc / G * .82)));
+  const limit = Math.atan(set.real ? mu * 1.12 : Math.min(mu * .76, Math.max(.2, gripAcc / G * .82)));
   let target;
   if (inp.assist) {
     // assist: player moves the chosen line, the rider works out the lean to hold it
@@ -154,7 +157,7 @@ export function stepBike(track, b, inp, weather, dt) {
     const acc = b.v * b.v * k + clamp(-1.3 * err - 2.3 * errRate, -4, 4);
     const soft = limit * clamp((b.v - 3) / 6, 0, 1); // no big lean at walking pace
     target = clamp(Math.atan(acc / G), -soft, soft);
-  } else target = inp.steer * Math.min(.96, Math.atan(mu * 1.01)); // full lock is the very edge of the tyres
+  } else target = inp.steer * Math.min(.96, Math.atan(mu * (set.real ? 1.06 : 1.01))); // full lock is the very edge of the tyres
   if (b.pitch > .2) target *= .5;
   b.target = target;
 
@@ -191,6 +194,12 @@ export function stepBike(track, b, inp, weather, dt) {
     const cg = clamp(b.alat + HCG * acc * cphi, -gripAcc, gripAcc);
     b.h += (cg / b.v + Math.sign(b.phi) * b.slip * .25) * dt;
     if (Math.abs(b.phi) > 1.1) return crash(b, 'lowside', 'Lowside: more lean than the tyres could hold');
+  }
+  // real crashes: braking and cornering share one front tyre
+  if (set.real && grounded && b.v > 12) {
+    const lean = Math.abs(b.phi), use = Math.hypot(Math.tan(Math.min(1.2, lean)) / mu, lean > .25 ? b.bf * 1.12 * set.brakeForce / mu : 0);
+    b.strain = use > 1.08 ? (b.strain || 0) + dt : Math.max(0, (b.strain || 0) - dt * 2);
+    if (b.strain > .22) return crash(b, b.bf > .5 ? 'lowside' : 'highside', b.bf > .5 ? 'Front folded: too much brake for that lean' : 'Tyres let go: too fast for the corner');
   }
   b.maxPhi = Math.max(b.maxPhi, Math.abs(b.phi));
 

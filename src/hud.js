@@ -69,8 +69,7 @@ export function createHud(track) {
         [[`TC ${b.setup.tc}`, b.tcActive || b.setup.tc > 0], ['ABS', b.setup.abs], ['AID', v.assist]].forEach(([t, on], i) => text(t, 210, low - 50 + i * 17, 15, on ? '#bfeef5' : '#777'));
       }
       if (!v.pov) { // speedometer, bottom right
-        const R = v.mode === 0 ? 112 : 88, gw = R * 3.5, gh = R * 2.34, x = w - gw - 12, y = low - gh - 12;
-        glass(x, y, gw, gh, 44);
+        const R = v.mode === 0 ? 66 : 54, gw = R * 3.5, gh = R * 2.34, x = w - gw - 12, y = low - gh - 12;
         drawGauge(h, x + gw / 2, y + gh / 2, R, b);
       }
       flush();
