@@ -82,9 +82,9 @@ export function drawDash(h, b) {
   h.save(); h.translate(cx, cy); h.rotate(angle(b.rpm)); box(-20, -4, 138, 8, 4, '#ff6a13'); h.restore(); disc(cx, cy, 24, '#17181a');
   box(262, 128, 218, 132, 10, '#e8f5e4'); box(268, 134, 206, 120, 6, b.rpm > b.c.redline * .94 ? '#ffb13b' : '#63e05a');
   const lcd = 'monospace';
-  text(String(Math.round(b.v * 3.6)), 346, 186, 68, '#0c180c', lcd); text('km/h', 346, 228, 18, '#0c180c');
+  text(String(Math.round(b.v * 3.6)), 346, 186, 68, '#0c180c', lcd); text('km/h', 298, 240, 18, '#0c180c');
   text('GEAR', 438, 150, 16, '#0c180c'); text(b.v < .5 ? 'N' : String(b.gear), 438, 193, 56, '#0c180c', lcd);
-  text(`ODO ${(b.dist / 1000).toFixed(1).padStart(6, '0')}`, 408, 240, 20, '#0c180c', lcd);
+  text(`ODO ${(b.dist / 1000).toFixed(1).padStart(6, '0')}`, 408, 240, 18, '#0c180c', lcd);
   disc(452, 72, 33, '#101113'); disc(452, 72, 24, b.rpm > b.c.redline * .92 ? '#ff2a2a' : '#6a1518');
   text('TC', 250, 272, 22, b.tcActive ? '#ffb000' : '#5a4a20'); text('ABS', 296, 272, 20, b.absActive ? '#ffb000' : '#5a4a20');
 }
