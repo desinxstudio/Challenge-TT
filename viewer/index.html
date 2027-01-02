@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bike viewer</title>
+<style>html,body{margin:0;height:100%;background:#2a2d33}canvas{display:block}#ui{position:fixed;top:10px;left:10px}button{margin:2px;padding:8px 12px}</style>
+<div id="ui"></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.environment=new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(),.04).texture;
+const camera=new THREE.PerspectiveCamera(35,1,.05,100);camera.position.set(2.8,1.5,3);
+const orbit=new OrbitControls(camera,renderer.domElement);orbit.target.set(0,.7,0);orbit.update();
+scene.add(new THREE.GridHelper(10,20,0x555555,0x3a3a3a));
+const resize=()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();};
+addEventListener('resize',resize);resize();
+let mixer,current;const clock=new THREE.Clock(),ui=document.getElementById('ui');
+new GLTFLoader().load('../assets/models/monster_with_rider.glb',g=>{
+  scene.add(g.scene);
+  g.scene.traverse(o=>{if(o.isSkinnedMesh)o.frustumCulled=false;});
+  mixer=new THREE.AnimationMixer(g.scene);
+  const play=c=>{mixer.stopAllAction();current=mixer.clipAction(c);current.play();};
+  for(const c of g.animations){const b=document.createElement('button');b.textContent=c.name;b.onclick=()=>play(c);ui.appendChild(b);}
+  play(g.animations.find(c=>c.name==='Ride'));
+},undefined,e=>{ui.textContent='Could not load the model: '+e.message;});
+renderer.setAnimationLoop(()=>{mixer&&mixer.update(clock.getDelta());renderer.render(scene,camera);});
+</script>

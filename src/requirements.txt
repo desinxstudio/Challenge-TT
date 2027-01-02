@@ -1,0 +1,4 @@
+bpy==4.2.0
+numpy==2.4.6
+pillow==13.0.0
+rhino3dm==9.2.0
