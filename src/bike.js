@@ -80,7 +80,9 @@ export async function loadGarage() {
       frontPos: front.position.clone(), rearPos: rear.position.clone(), swingPos: swing.position.clone() };
     swing.add(rear);
     const spring = part('Body_17');
-    const grip = [new THREE.Vector3(.29, .925, .30), new THREE.Vector3(-.29, .925, .30)], grips = [new THREE.Vector3(), new THREE.Vector3()];
+    // the Ducati in custom_bike.glb has taller, narrower bars than the built-in bike
+    const [gx, gy, gz] = bike.custom ? [.265, .968, .312] : [.29, .925, .30];
+    const grip = [new THREE.Vector3(gx, gy, gz), new THREE.Vector3(-gx, gy, gz)], grips = [new THREE.Vector3(), new THREE.Vector3()];
     // grip points expressed in the fork's own frame so the hands follow the bars
     model.updateMatrixWorld(true);
     const inFork = grip.map(v => fork.worldToLocal(model.localToWorld(v.clone())));
