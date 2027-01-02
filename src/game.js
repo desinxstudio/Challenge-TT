@@ -273,7 +273,7 @@ function simulate(dt, inp) {
 // ---------------------------------------------------------------- drawing
 const look = V(), D = new THREE.Object3D(), colour = new THREE.Color();
 function place(visual, x, y, z, heading, lean, slope, pitch, wheel) {
-  visual.group.position.set(x, y + Math.sin(pitch) * .68, z); if (visual === S?.visual) { blob.position.set(x, y + .025, z); blob.rotation.set(Math.atan(slope), -heading, 0, 'YXZ'); blob.visible = true; } visual.group.rotation.set(Math.atan(slope) + pitch, -heading, -lean);
+  visual.group.position.set(x, y + Math.sin(pitch) * .71, z); visual.roll?.(wheel); if (visual === S?.visual) { blob.position.set(x, y + .025, z); blob.rotation.set(Math.atan(slope), -heading, 0, 'YXZ'); blob.visible = true; } visual.group.rotation.set(Math.atan(slope) + pitch, -heading, -lean);
   visual.wheels.forEach(w => w.rotation.x = -wheel);
 }
 function drawGuide() {
@@ -334,7 +334,7 @@ function drawRivals(dt) {
     const o = near[k]; v.group.visible = !!o; if (!o) return;
     const s = o.r.s % track.length;
     place(v, o.p.x, o.p.y, o.p.z, o.p.h, o.r.lean, track.slopeAt(s), 0, o.r.s / .31);
-    if (o.dist < 120) v.pose(clamp(o.r.lean * 1.3, -1, 1), .6);
+    v.lod(o.dist); v.pose(clamp(o.r.lean * 1.3, -1, 1), .6); v.sync({}, dt); v.roll(o.r.s / .31 % 6.2832);
   });
   const rec = S.mode === 'trial' && S.best?.rec, t = S.clock;
   let g = null;
@@ -359,7 +359,7 @@ function drawHud() {
 function drawReplay(dt) {
   replay.t += dt; if (replay.t >= (S.rec.length - 1) * .05) replay.t = 0;
   const i = Math.floor(replay.t / .05), a = S.rec[i], v = S.visual;
-  place(v, a.x, a.y, a.z, a.h, a.phi, track.slopeAt(a.s), a.pitch, a.s / .31); v.pose(clamp(a.phi * 1.3, -1, 1), .5);
+  place(v, a.x, a.y, a.z, a.h, a.phi, track.slopeAt(a.s), a.pitch, a.s / .31); v.pose(clamp(a.phi * 1.3, -1, 1), .5); v.sync({}, .016); v.roll(a.s / .31 % 6.2832);
   v.group.visible = true; v.pov(false); pov.hide(); reflections(v); rivals.forEach(r => r.group.visible = false); ghost.group.visible = false; guide.count = 0;
   // trackside television cameras every 180 m
   const post = Math.floor(a.s / 180) * 180 + 120, p = track.pos(post, (Math.floor(a.s / 180) % 2 ? 1 : -1) * (track.W[Math.floor(post / track.ds) % track.N] / 2 + .5));
@@ -403,9 +403,9 @@ R.setAnimationLoop(now => {
     else { roll = moving ? side * S.spin : side * 1.45; hop = Math.abs(Math.sin(t * 6)) * Math.min(1.8, b.crash.v * .05) * Math.exp(-t * .8); }
   }
   if (b.crash) hop += Math.abs(Math.sin(roll)) * .36;
-  place(v, b.x, b.y - (b.susF + b.susR) * .3 + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch + (b.susF - b.susR) * .5, S.wheel);
+  place(v, b.x, b.y + hop, b.z, b.h + yaw, roll, track.slopeAt(b.s), b.pitch, S.wheel);
   const shiver = Math.sin(performance.now() * .031) * Math.min(1, b.v / 60) * .012;
-  v.pose(S.hang, S.tuck + shiver + b.susF * .6, S.look || 0); v.effects(b.v, sky.material.uniforms.murk.value, S.pop || 0); v.brake(b.bf > .1 || b.br > .1);
+  v.pose(S.hang, S.tuck + shiver, S.look || 0); v.sync(b, paused ? 0 : dt); v.effects(b.v, sky.material.uniforms.murk.value, S.pop || 0); v.brake(b.bf > .1 || b.br > .1);
   cameraFor(b, v, dt); drawRivals(dt); drawGuide(); world.update(b.s, b.x, b.z); atmosphere(b.x, b.y, b.z, dt); reflections(v);
   const surge = Math.max(0, b.ax || 0) * Math.min(1, b.v / 20);
   draw(scene, cam, $('blur').value === '1' && !paused && !b.crash ? b.v + surge * 3 : 0, S.view === 2);

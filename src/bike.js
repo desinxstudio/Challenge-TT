@@ -1,108 +1,121 @@
-// One bike: vendor/Hero.glb with its own wheels and rider, used by every camera including POV.
-// Nothing is cut out and replaced; the rider is posed by a smooth vertex field.
+// Motorcycle rig: vendor/sport-motorcycle.glb (separate fork, swingarm, wheels) + skinned vendor/Rider.glb.
+// Everything that moves is driven by the physics state passed to sync().
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
+import { DIM } from './vehicleDimensions.js';
+import { makeRider } from './riderRig.js';
 
-// Rider outlines traced on a side view of the model (pixels of that view).
-const HELMET = [[640,230],[722,238],[762,268],[766,332],[724,382],[688,358],[658,332],[632,285]];
-const SUIT = [[596,256],[640,285],[662,335],[657,362],[652,418],[702,448],[768,458],[774,488],[740,505],[698,492],[600,466],[560,444],[534,452],[562,498],[576,536],[557,573],[502,593],[484,640],[502,684],[470,694],[418,682],[364,642],[372,608],[438,548],[488,505],[452,496],[398,452],[384,420],[397,382],[440,342],[498,298],[558,266]];
-function zoneTexture() {
-  const c = document.createElement('canvas'); c.width = 520; c.height = 320; const h = c.getContext('2d');
-  h.fillStyle = '#000'; h.fillRect(0, 0, 520, 320);
-  for (const [pts, col] of [[SUIT, '#f00'], [HELMET, '#0f0']]) {
-    h.fillStyle = col; h.beginPath();
-    pts.forEach(([px, py], i) => { const x = -.045 + (px - 546) / 840, up = .374 - (py - 546) / 840; h[i ? 'lineTo' : 'moveTo']((x + .7) / 1.3 * 520, (1 - up / .8) * 320); });
-    h.fill();
-  }
-  return new THREE.CanvasTexture(c);
-}
-
-// Raw mesh axes: x forward, y sideways (+ right), -z up. rider = (hang -1..1, tuck 0..1, head turn -1..1)
-const BEND = `
-  { float up = -position.z, x = position.x;
-  float front = smoothstep(.12, .22, x) * (1. - smoothstep(.56, .64, up));
-  float body = smoothstep(.43, .64, up) * smoothstep(-.3, -.17, x) * (1. - front);
-  float knee = smoothstep(.07, .13, position.y * sign(rider.x)) * smoothstep(.2, .3, up) * (1. - smoothstep(.4, .5, up))
-    * smoothstep(-.27, -.18, x) * (1. - smoothstep(.02, .1, x));
-  float torso = body * (1. - smoothstep(0., .17, x) * (1. - smoothstep(.55, .63, up))) * (1. - smoothstep(.22, .25, x) * (1. - smoothstep(.6, .63, up)));
-  float side = abs(rider.x);
-  // torso pivots at the hips: sits up on the brakes, folds flat behind the screen on the straights
-  float a = (rider.y - .55) * .36 * torso, dx = x + .2, du = up - .43;
-  transformed.x += dx * cos(a) + du * sin(a) - dx;
-  transformed.z -= -dx * sin(a) + du * cos(a) - du;
-  // helmet looks into the corner
-  float head = smoothstep(.57, .63, up) * smoothstep(-.02, .07, x), t = rider.z * .42 * head, nx = x - .09;
-  transformed.x += nx * cos(t) - position.y * sin(t) - nx;
-  transformed.y += nx * sin(t) + position.y * cos(t) - position.y;
-  // hang off: hips and shoulders move inside, inside knee goes out and down
-  transformed.y += body * rider.x * .13 + knee * rider.x * .13;
-  transformed.z += body * side * .055 + knee * side * .025;
-  transformed.x += body * side * .02; }`;
+const { clamp } = THREE.MathUtils, X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+const M = DIM.model, SCALE = DIM.wheelbase / M.wheelbase, WB = M.wheelbase;
+const DETAIL = /^(Bolt|Cable|Gasket|Filter|Sight|Seal|Pad|Switch|Reservoir|Dials)/;
 
 export async function loadGarage() {
-  const src = (await new GLTFLoader().loadAsync('./vendor/Hero.glb')).scene;
-  const zone = { value: zoneTexture() };
+  const loader = new GLTFLoader();
+  const [bikeSrc, riderSrc] = (await Promise.all(['./vendor/sport-motorcycle.glb', './vendor/Rider.glb'].map(u => loader.loadAsync(u)))).map(g => g.scene);
+
   async function makeBike() {
-    const g = new THREE.Group(), body = src.clone(), turn = new THREE.Group();
-    turn.add(body); turn.rotation.y = Math.PI / 2; turn.scale.setScalar(1.87); turn.position.z = -.084; g.add(turn);
-    const u = { zone, rider: { value: new THREE.Vector3(0, .55, 0) }, fill: { value: 1 }, povMode: { value: 0 },
-      livery: { value: new THREE.Color(0x1238c8) }, trim: { value: new THREE.Color(0xf2f2f2) }, suit: { value: new THREE.Color(0x15171c) }, lid: { value: new THREE.Color(0x1746c9) } };
-    const materials = [];
-    body.traverse(o => {
-      if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; o.frustumCulled = false;
-      const m = new THREE.MeshPhysicalMaterial();
-      THREE.MeshStandardMaterial.prototype.copy.call(m, o.material); m.defines = { STANDARD: '', PHYSICAL: '' };
-      m.clearcoat = 1; m.clearcoatRoughness = .08; m.normalScale.multiplyScalar(.7); m.metalness = Math.min(m.metalness, .5); m.envMapIntensity = 1;
-      for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 16;
-      m.onBeforeCompile = s => {
-        Object.assign(s.uniforms, u);
-        s.vertexShader = 'uniform vec3 rider;\nvarying vec3 vRaw;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRaw = position;' + BEND);
-        s.fragmentShader = 'uniform sampler2D zone;\nuniform vec3 livery, trim, suit, lid;\nuniform float fill, povMode;\nvarying vec3 vRaw;\n' + s.fragmentShader
-          .replace('#include <map_fragment>', `#include <map_fragment>
-          vec2 mk = texture2D(zone, vec2((vRaw.x + .7) / 1.3, -vRaw.z / .8)).rg;
-          // first person: hide the rider's own head and chest, keep arms, hands and legs
-          if (povMode > .5 && (mk.g > .5 || (vRaw.x > -.3 && ((-vRaw.z > .46 && vRaw.x < .02 && (mk.r > .5 || -vRaw.z > .52)) || (-vRaw.z > .555 && vRaw.x < .2))))) discard;
-          float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
-          float blue = smoothstep(.01, .09, diffuseColor.b - diffuseColor.r * 1.25);
-          float white = smoothstep(.27, .45, lo) * (1. - smoothstep(.18, .34, (hi - lo) / (hi + .001))) * (1. - blue);
-          vec3 base = mix(mix(livery, suit, step(.5, mk.r)), lid, step(.5, mk.g));
-          vec3 second = mix(trim, livery, step(.5, mk.r));
-          float shade = clamp(diffuseColor.b * 1.5, 0., 1.);
-          diffuseColor.rgb = mix(diffuseColor.rgb, base * clamp(lo * 1.25, 0., 1.), white);
-          diffuseColor.rgb = mix(diffuseColor.rgb, second * shade, blue);`)
-          .replace('#include <lights_physical_fragment>', `
-          float painted = max(white, blue), rubber = 1. - smoothstep(.012, .05, hi);
-          float leather = step(.5, mk.r);
-          roughnessFactor = mix(mix(mix(roughnessFactor, .26, painted), .5, leather), .86, rubber);
-          #include <lights_physical_fragment>
-          material.clearcoat *= (.2 + .8 * painted) * (1. - .7 * leather) * (1. - rubber);`)
-          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          totalEmissiveRadiance += (diffuseColor.rgb * .14 + vec3(.05, .065, .09) * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.)) * fill;`);
-      };
-      o.material = m; materials.push(m);
-      o.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-      o.customDepthMaterial.onBeforeCompile = s => { s.uniforms.rider = u.rider; s.vertexShader = 'uniform vec3 rider;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>' + BEND); };
+    const group = new THREE.Group(), frame = new THREE.Group(), model = bikeSrc.clone(true), chassis = new THREE.Group();
+    frame.rotation.y = Math.PI; frame.scale.setScalar(SCALE); group.add(frame); // model faces +z, game forward is -z
+    const part = n => model.getObjectByName(n);
+    const body = part('Body'), fork = part('Fork'), front = part('Wheel_Front'), swing = part('Swingarm'), rear = part('Wheel_Rear');
+    part('Side_Stand').visible = false;
+    frame.add(model); model.add(chassis); chassis.add(body, fork, swing);
+
+    // unsprung fork parts travel with the front wheel
+    const unsprung = new THREE.Group(); fork.add(unsprung);
+    for (const n of ['Fork_1', 'Fork_2', 'Fork_8', 'Fork_10', 'Fork_12']) { const o = part(n); if (o) unsprung.add(o); }
+
+    const own = {}, small = [], all = [];
+    const paint = { Paint_White: 1, Paint_Black: 1, Paint_Crimson: 1 };
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      const name = o.material.name;
+      if (!own[name]) {
+        let m = o.material;
+        if (paint[name]) { m = new THREE.MeshPhysicalMaterial({ name, color: m.color, roughness: .32, metalness: .25, clearcoat: 1, clearcoatRoughness: .06 }); }
+        else m = m.clone();
+        own[name] = m;
+      }
+      o.material = own[name]; o.castShadow = o.receiveShadow = true; all.push(o); if (DETAIL.test(name)) small.push(o);
     });
-    // spin streaks seen through the spokes: soft arcs only, never a tyre
-    const c = document.createElement('canvas'); c.width = c.height = 256; const h = c.getContext('2d');
-    for (let i = 0; i < 26; i++) { h.strokeStyle = `rgba(150,160,175,${.25 + (i % 5) * .12})`; h.lineWidth = 2; h.beginPath(); h.arc(128, 128, 30 + (i * 37) % 95, i * 2.4, i * 2.4 + 1.6); h.stroke(); }
-    const blur = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
-    const wheels = [[.69, .35, .2], [-.72, .31, .19]].map(([z, y, r]) => {
-      const w = new THREE.Mesh(new THREE.CircleGeometry(r, 48).rotateY(Math.PI / 2), blur); w.position.set(0, y, z); g.add(w); return w;
+    const lamp = own.Lamp_Red, led = own.Lamp_LED;
+    if (lamp) { lamp.emissive.set(0xff1505); lamp.emissiveIntensity = .35; }
+    if (led) { led.emissive.set(0xeaf2ff); led.emissiveIntensity = 1; }
+
+    const rider = makeRider(riderSrc); chassis.add(rider.root);
+    const suitColour = { value: new THREE.Color(0x1746c9) }, riderMats = [], povMode = { value: 0 };
+    rider.root.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material = o.material.clone(); riderMats.push(m); all.push(o);
+      m.onBeforeCompile = s => { s.uniforms.suitColour = suitColour; s.uniforms.povMode = povMode;
+        s.vertexShader = 'attribute float upper;\nvarying float vUpper;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpper = upper;');
+        s.fragmentShader = 'uniform vec3 suitColour;\nuniform float povMode;\nvarying float vUpper;\n' + s.fragmentShader.replace('#include <map_fragment>',
+        `#include <map_fragment>
+        if (povMode > .5 && vUpper > .35) discard;
+        float dyed = smoothstep(.1, .22, diffuseColor.b - max(diffuseColor.r, diffuseColor.g));
+        diffuseColor.rgb = mix(diffuseColor.rgb, suitColour * clamp(diffuseColor.b * 2.2, 0., 1.2), dyed);`); };
     });
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(.07, .022, .015), new THREE.MeshBasicMaterial({ color: 0x8a0808, toneMapped: false }));
-    lamp.position.set(0, .952, .765); g.add(lamp);
-    const glow = new THREE.PointLight(0xff1a08, 0, 4); glow.position.set(0, .9, 1); g.add(glow);
-    const head = new THREE.SpotLight(0xeaf2ff, 0, 70, .45, .6, 1.2); head.position.set(0, .9, -.75); head.target.position.set(0, .1, -14); g.add(head, head.target);
-    const flame = new THREE.PointLight(0xff8a30, 0, 3); flame.position.set(.18, .45, .8); g.add(flame);
-    g.rotation.order = 'YXZ';
-    return { group: g, wheels, fill: u.fill,
-      brake: on => { lamp.material.color.setHex(on ? 0xff2a1a : 0x8a0808); glow.intensity = on ? 2.5 : 0; },
-      pose: (hang, tuck, look = hang) => u.rider.value.set(THREE.MathUtils.clamp(hang, -1, 1), THREE.MathUtils.clamp(tuck, 0, 1), THREE.MathUtils.clamp(look, -1, 1)),
-      livery: (body, trim, suit, lid) => { u.livery.value.set(body); u.trim.value.set(trim); u.suit.value.set(suit); u.lid.value.set(lid); },
-      pov: on => u.povMode.value = +on,
-      effects: (speed, murk, pop) => { blur.opacity = Math.min(.4, speed / 70); head.intensity = murk * 60; flame.intensity = pop * 6; },
-      reflect: t => { for (const m of materials) if (m.envMap !== t) { m.envMap = t; m.needsUpdate = true; } } };
+
+    const glow = new THREE.PointLight(0xff1a08, 0, 4); glow.position.set(0, .94, -1); chassis.add(glow);
+    const head = new THREE.SpotLight(0xeaf2ff, 0, 70, .45, .6, 1.2); head.position.set(0, .9, .8); head.target.position.set(0, .1, 15); chassis.add(head, head.target);
+    const flame = new THREE.PointLight(0xff8a30, 0, 3); flame.position.set(-.2, .35, -.6); chassis.add(flame);
+
+    const base = { fork: fork.quaternion.clone(), front: front.quaternion.clone(), rear: rear.quaternion.clone(),
+      frontPos: front.position.clone(), rearPos: rear.position.clone(), swingPos: swing.position.clone() };
+    swing.add(rear);
+    const spring = part('Body_17');
+    const grip = [new THREE.Vector3(.29, .925, .30), new THREE.Vector3(-.29, .925, .30)], grips = [new THREE.Vector3(), new THREE.Vector3()];
+    // grip points expressed in the fork's own frame so the hands follow the bars
+    model.updateMatrixWorld(true);
+    const inFork = grip.map(v => fork.worldToLocal(model.localToWorld(v.clone())));
+
+    const st = { tuck: .45, hang: 0, look: 0, pitch: 0, shift: 0, pov: false }, want = { tuck: .45, hang: 0, look: 0 };
+    let spinF = 0, spinR = 0, near = true;
+    const spin = () => {
+      front.quaternion.copy(base.front).multiply(new THREE.Quaternion().setFromAxisAngle(X, spinF));
+      rear.quaternion.copy(base.rear).multiply(new THREE.Quaternion().setFromAxisAngle(X, spinR));
+    };
+    const poseRider = () => { group.updateWorldMatrix(true, true); fork.updateWorldMatrix(true, false);
+      inFork.forEach((v, i) => fork.localToWorld(grips[i].copy(v))); rider.pose(chassis, grips, st); };
+
+    return { group, wheels: [], fill: { value: 1 },
+      /** b: physics state (susF/susR negative = compressed, delta + = right, dyn.wf/wr rad/s). */
+      sync(b, dt) {
+        const cF = clamp(-(b.susF || 0), -.05, .11), cR = clamp(-(b.susR || 0), -.05, .11);
+        // chassis drops and pitches over wheels that stay on the road
+        const pitch = (cF - cR) / WB, heave = -(cF + cR) / 2;
+        chassis.rotation.x = pitch; chassis.position.y = heave;
+        fork.quaternion.copy(base.fork).multiply(new THREE.Quaternion().setFromAxisAngle(Y, -(b.delta || 0)));
+        front.position.copy(base.frontPos).y += cF / Math.cos(DIM.rake); unsprung.position.y = cF / Math.cos(DIM.rake);
+        const arm = cR / (M.swingPivot[2] - M.rearAxle[2]);
+        swing.rotation.x = arm - pitch; rear.position.copy(base.rearPos);
+        if (spring) { const k = clamp(1 - cR * 2.2, .7, 1.12); spring.scale.y = k; spring.position.y = .612 * (1 - k); }
+        spinF = (spinF + (b.dyn?.wf || 0) * dt) % (Math.PI * 2); spinR = (spinR + (b.dyn?.wr || 0) * dt) % (Math.PI * 2); spin();
+        // posture follows acceleration and braking, smoothed
+        const k = Math.min(1, dt * 6), ax = b.ax || 0;
+        st.pitch += (clamp(ax * .03, -.3, .12) - st.pitch) * k;
+        st.shift += (clamp(-ax * .008, -.04, .08) - st.shift) * k;
+        for (const n of ['tuck', 'hang', 'look']) st[n] += (want[n] - st[n]) * Math.min(1, dt * 8);
+        if (near) poseRider();
+      },
+      roll(angle) { spinF = spinR = angle; spin(); },
+      brake(on) { if (lamp) lamp.emissiveIntensity = on ? 4 : .35; glow.intensity = on ? 2.5 : 0; },
+      pose(hang, tuck, look = hang) { want.hang = clamp(hang, -1, 1); want.tuck = clamp(tuck, 0, 1); want.look = clamp(look, -1, 1); },
+      /** Level of detail by distance: drop small hardware, then shadows and rider re-posing. */
+      lod(dist) {
+        for (const o of small) o.visible = dist < 25;
+        for (const o of all) o.castShadow = dist < 60;
+        near = dist < 120;
+      },
+      livery(bodyColour, trim, suit, lid) {
+        own.Paint_White?.color.set(bodyColour); own.Paint_Crimson?.color.set(trim); if (suit) suitColour.value.set(suit);
+        if (lid) own.Paint_Black?.color.set(0x0b0c10);
+      },
+      pov(on) { st.pov = on; povMode.value = +on; },
+      effects(speed, murk, pop) { head.intensity = murk * 60; flame.intensity = pop * 6; },
+      reflect(t) { for (const m of [...Object.values(own), ...riderMats]) if (m.envMap !== t) { m.envMap = t; m.needsUpdate = true; } },
+      rig: { chassis, fork, swing, front, rear, rider, state: st, want, snap() { Object.assign(st, want); poseRider(); } },
+    };
   }
   return { makeBike };
 }
