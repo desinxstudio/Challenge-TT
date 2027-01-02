@@ -10,8 +10,9 @@ import { buildRoad } from './modules/roadSections.js';
 import { buildBuildings } from './modules/buildingAssets.js';
 import { buildVegetation } from './modules/vegetationClusters.js';
 import { buildTrackside } from './modules/trackside.js';
+import { buildRoadsideLife } from './modules/roadsideLife.js';
 
-const STAGES = [buildRoad, buildBuildings, buildVegetation, buildTrackside];
+const STAGES = [buildRoad, buildBuildings, buildVegetation, buildTrackside, buildRoadsideLife];
 
 export function createWorld(scene, track, origin) {
   const kit = createKit(), terrain = createTerrain(scene, track, origin, kit);

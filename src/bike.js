@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
 import { DIM } from './vehicleDimensions.js';
 import { makeRider } from './riderRig.js';
+import { dressRider } from './leathers.js';
 
 const { clamp } = THREE.MathUtils, X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 const M = DIM.model, SCALE = DIM.wheelbase / M.wheelbase, WB = M.wheelbase;
@@ -11,14 +12,27 @@ const DETAIL = /^(Bolt|Cable|Gasket|Filter|Sight|Seal|Pad|Switch|Reservoir|Dials
 
 export async function loadGarage() {
   const loader = new GLTFLoader();
-  const [bikeSrc, riderSrc] = (await Promise.all(['./vendor/sport-motorcycle.glb', './vendor/Rider.glb'].map(u => loader.loadAsync(u)))).map(g => g.scene);
+  // Your own models take priority when present and compatible (see docs/CUSTOM_MODELS.md).
+  const load = async (custom, fallback, needs) => {
+    try {
+      const { scene } = await loader.loadAsync(custom), missing = needs.filter(n => !scene.getObjectByName(n));
+      if (!missing.length) return { scene, custom: true };
+      console.warn(`${custom}: missing ${missing.join(', ')}; using ${fallback}`);
+    } catch { /* no custom model supplied */ }
+    return { scene: (await loader.loadAsync(fallback)).scene, custom: false };
+  };
+  const [bike, human] = await Promise.all([
+    load('./vendor/custom_bike.glb', './vendor/sport-motorcycle.glb', ['Body', 'Fork', 'Wheel_Front', 'Swingarm', 'Wheel_Rear']),
+    load('./vendor/custom_rider.glb', './vendor/Rider.glb', ['Hips', 'Spine', 'Spine01', 'Spine02', 'neck', 'Head', ...['Left', 'Right'].flatMap(s => ['Arm', 'ForeArm', 'Hand', 'UpLeg', 'Leg', 'Foot'].map(n => s + n))]),
+  ]);
+  const bikeSrc = bike.scene, riderSrc = human.scene;
 
   async function makeBike() {
     const group = new THREE.Group(), frame = new THREE.Group(), model = bikeSrc.clone(true), chassis = new THREE.Group();
     frame.rotation.y = Math.PI; frame.scale.setScalar(SCALE); group.add(frame); // model faces +z, game forward is -z
     const part = n => model.getObjectByName(n);
     const body = part('Body'), fork = part('Fork'), front = part('Wheel_Front'), swing = part('Swingarm'), rear = part('Wheel_Rear');
-    part('Side_Stand').visible = false;
+    const stand = part('Side_Stand'); if (stand) stand.visible = false;
     frame.add(model); model.add(chassis); chassis.add(body, fork, swing);
 
     // unsprung fork parts travel with the front wheel
@@ -47,13 +61,15 @@ export async function loadGarage() {
     rider.root.traverse(o => {
       if (!o.isMesh) return;
       const m = o.material = o.material.clone(); riderMats.push(m); all.push(o);
+      if (human.custom) return; // a supplied rider keeps its own textures
       m.onBeforeCompile = s => { s.uniforms.suitColour = suitColour; s.uniforms.povMode = povMode;
         s.vertexShader = 'attribute float upper;\nvarying float vUpper;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpper = upper;');
         s.fragmentShader = 'uniform vec3 suitColour;\nuniform float povMode;\nvarying float vUpper;\n' + s.fragmentShader.replace('#include <map_fragment>',
         `#include <map_fragment>
         if (povMode > .5 && vUpper > .35) discard;
         float dyed = smoothstep(.1, .22, diffuseColor.b - max(diffuseColor.r, diffuseColor.g));
-        diffuseColor.rgb = mix(diffuseColor.rgb, suitColour * clamp(diffuseColor.b * 2.2, 0., 1.2), dyed);`); };
+        diffuseColor.rgb = mix(diffuseColor.rgb, suitColour * clamp(diffuseColor.b * 2.2, 0., 1.2), dyed);`);
+        dressRider(s, o.geometry); };
     });
 
     const glow = new THREE.PointLight(0xff1a08, 0, 4); glow.position.set(0, .94, -1); chassis.add(glow);

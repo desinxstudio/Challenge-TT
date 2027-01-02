@@ -51,26 +51,32 @@ export function createHud(track) {
       unit = u; used = 0; h.scale(u, u); const w = W / u, ht = H / u, b = v.bike;
       if (v.flash) { h.shadowColor = '#000'; h.shadowBlur = 8; text(v.flash.text, w / 2, ht * .3, v.flash.text.length > 26 ? 34 : 68, v.flash.colour); h.shadowBlur = 0; }
       if (v.mode === 2) { flush(); return; }
-      // slim strips in the corners; the middle of the screen stays clear
+      // lap top left, time top right, standings right, local map bottom left, gear and revs bottom right
       const low = matchMedia('(pointer:coarse)').matches ? ht - 105 / u : ht;
-      const me = (v.board || []).find(r => r.me), left = v.laps ? Math.max(0, v.laps * track.length - v.dist) : track.length - ((v.dist % track.length) + track.length) % track.length;
-      glass(w - 300, 12, 288, 70); text(fmt(Math.max(0, v.clock)), w - 22, 50, 32, '#fff', 'right');
-      text(`${me ? 'P' + me.pos : 'Solo'}  lap ${v.lap}/${v.laps || '∞'}`, w - 290, 34, 18, '#ffd23f', 'left');
-      text(`${(left / 1000).toFixed(1)} km left`, w - 290, 72, 16, '#cfd8df', 'left'); text(`lap ${fmt(Math.max(0, v.lapClock))}`, w - 22, 72, 16, '#cfd8df', 'right');
-      if (v.split) text(v.split.text, w - 22, 104, 22, v.split.colour, 'right');
-      glass(w / 2 - 170, 8, 340, 42); text(v.corner.here.toUpperCase(), w / 2, 27, 19);
-      text(`${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  ${v.corner.speed} km/h` : ''}`, w / 2, 44, 15, '#cfd8df');
+      const shade = (t, x, y, px, col, al) => { h.shadowColor = '#000c'; h.shadowBlur = 6; text(t, x, y, px, col, al); h.shadowBlur = 0; };
+      const accent = (x, y, len) => { const g = h.createLinearGradient(x, 0, x + len, 0); g.addColorStop(0, '#ff7a0000'); g.addColorStop(.5, '#ff8a1c'); g.addColorStop(1, '#ff7a0000'); box(x, y, len, 4, g); };
+      shade(`${v.lap}/${v.laps || '∞'}`, 120, 58, 44, '#fff', 'center'); accent(40, 66, 170);
+      const t = Math.max(0, v.clock);
+      shade(fmt(t, 3), w - 40, 58, 44, '#fff', 'right'); accent(w - 220, 66, 190);
+      if (v.split) shade(v.split.text, w - 40, 100, 22, v.split.colour, 'right');
+      shade(v.corner.here.toUpperCase(), w / 2, 36, 24, '#fff', 'center');
+      shade(`${v.corner.next}  ${v.corner.distance} m${v.corner.speed ? `  ·  ${v.corner.speed} km/h` : ''}`, w / 2, 58, 17, '#e4e9ee', 'center');
       if (v.mode === 0 && !v.pov) {
-        glass(10, 10, 104, 132); course(17, 16, 90, 120, b, v.others);
-        (v.board || []).slice(0, 5).forEach((r, i) => { const y = 118 + i * 23; glass(w - 200, y, 188, 21, 6, r.me ? 'linear-gradient(#c25a00cc,#c25a00cc),' : ''); text(`${r.pos}  ${r.name}`, w - 192, y + 16, 15, '#fff', 'left', 500); text(r.gap, w - 18, y + 16, 15, '#fff', 'right'); });
-        glass(12, low - 74, 250, 62);
-        const bar = (label, val, y) => { text(label, 20, y, 15, '#cfd8df', 'left'); box(58, y - 9, 70, 7, '#ffffff25'); box(58, y - 9, 70 * val, 7, val > .5 ? '#3ddc61' : val > .25 ? '#ffd23f' : '#ff3b30'); };
-        bar('Tyre', 1 - b.wear, low - 48); bar('Bike', 1 - b.damage, low - 26); text(`${Math.round(Math.abs(b.phi) * 57.3)}°`, 150, low - 34, 26);
-        [[`TC ${b.setup.tc}`, b.tcActive || b.setup.tc > 0], ['ABS', b.setup.abs], ['AID', v.assist]].forEach(([t, on], i) => text(t, 210, low - 50 + i * 17, 15, on ? '#bfeef5' : '#777'));
+        (v.board || []).forEach((r, i) => {
+          const x = w - 262 + i * 5, y = 190 + i * 31;
+          box(x, y, 250 - i * 5, 28, r.me ? '#c8680ecc' : '#0008'); text(`${r.pos}`, x + 10, y + 21, 22, '#fff', 'left');
+          text(r.name, w - 74, y + 20, 16, '#fff', 'right', 500); text(r.gap, w - 20, y + 20, 14, '#ffd9a8', 'right', 500);
+        });
+        mini(108, low - 112, 84, b, v.others);
+        text(`TC ${b.setup.tc}   ${b.setup.abs ? 'ABS' : ''}   tyre ${Math.round((1 - b.wear) * 100)}%`, 108, low - 12, 15, '#e4e9ee');
       }
-      if (!v.pov) { // speedometer, bottom right (the cockpit has its own cluster)
-        const R = v.mode === 0 ? 66 : 54, gw = R * 3.5, gh = R * 2.34, x = w - gw - 12, y = low - gh - 12;
-        drawGauge(h, x + gw / 2, y + gh / 2, R, b);
+      if (!v.pov) {
+        const x = w - 132, y = low - 118, A = Math.PI * .6, S = Math.PI * 1.25, max = 15, rev = Math.min(1, b.rpm / 1000 / max);
+        disc(x, y, 104, '#0000004d');
+        arc(x, y, 90, A, A + S, '#ffffff45', 5); arc(x, y, 90, A, A + S * rev, rev > .85 ? '#ff3b30' : '#ff9a2a', 7);
+        for (let n = 0; n <= max; n++) { const a = A + S * n / max; text(`${n}`, x + Math.cos(a) * 74, y + Math.sin(a) * 74 + 5, 14, n > 12 ? '#ff7a6d' : '#fff'); }
+        shade(`${b.gear}`, x - 4, y + 32, 92, '#fff', 'center');
+        shade(`${Math.round(Math.abs(b.v) * 3.6)}`, x + 30, y - 112, 46, '#fff', 'center'); text('km/h', x + 92, y - 112, 15, '#fff');
       }
       flush();
     },
