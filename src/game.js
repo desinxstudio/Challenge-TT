@@ -4,6 +4,7 @@ import { createPov, EYE } from './pov.js';
 import { skyDome } from './gfx.js';
 import { buildTrack, clamp, wrapAngle } from './track.js';
 import { createBike, stepBike } from './physics.js';
+import { physicsDebug } from './physicsDebug.js';
 import { CLASSES, EVENTS, TYRES, WEATHER } from './bikes.js';
 import { Field, speedProfile, timingStations, PIT } from './race.js';
 import { createWorld } from './world.js';
@@ -233,7 +234,7 @@ function simulate(dt, inp) {
     }
     return;
   }
-  stepBike(track, b, inp, S.weather, dt);
+  stepBike(track, b, inp, S.weather, dt); physicsDebug(b);
   if (b.event) { audio.event(b.event); }
   inp.shift = 0;
   let step = b.s - S.lastS; if (step < -track.length / 2) step += track.length; if (step > track.length / 2) step -= track.length;
