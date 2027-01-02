@@ -331,10 +331,157 @@ def tyre(pre,c,R,hw,par):
         lathe(pre+'_Wall_Rib',[(R-.05,sg*hw*.955),(R-.056,sg*hw*.94)],c,blk,par,closed=False)
     cyl(pre+'_Valve',c+V((0,.012,-(R-.085))),c+V((0,.028,-(R-.11))),.004,brushed,par,seg=8)
 tyre('Front',FA,.298,.062,fwheel); tyre('Rear',RA,.309,.092,rwheel)
+
+# ================= OVERHAUL =================
+for o in list(col.objects):
+    if o.type!='MESH' or not o.name.startswith('Ducati_'): continue
+    i=int(o.name[7:10]); p=o.parent
+    if p in (fwheel,rwheel,steer,thr,lev_R,lev_L) or (p==fsus and i!=65) or i in (19,21,175,156,150,35,36,37,40):
+        bpy.data.objects.remove(o)
+wallm=mat('Tyre_Band',(.72,.72,.70),rough=.6)
+def wheel(pre,c,R,hw,par,disc_ys,disc_r):
+    prof=[]
+    for i in range(25):
+        a=-pi*.62+i/24*pi*1.24
+        prof.append((R-hw*.9+hw*.9*math.cos(a), hw*math.sin(a)/math.sin(pi*.5) if abs(a)<pi/2 else math.copysign(hw*(1-.22*(abs(a)-pi/2)),a)))
+    ri=R-.085
+    prof+= [(ri,hw*.72),(ri,-hw*.72)]
+    lathe(pre+'_Tyre',prof,c,rubber,par)
+    # tread grooves
+    for s in (1,-1):
+        for i in range(22):
+            pts=[]
+            for k in range(5):
+                f=k/4; a=2*pi*i/22+f*.22; b=s*(.22+f*.75)
+                r=R-hw*.9+hw*.9*math.cos(b)+.0006
+                pts.append((c.x+r*math.cos(a),c.y+hw*math.sin(b),c.z+r*math.sin(a)))
+            tube(f'{pre}_Tread',pts,[.0028,.0042,.004,.0032,.001],blk,par,seg=5)
+    w=hw*.75
+    lathe(pre+'_Rim',[(ri+.012,w),(ri+.012,w-.01),(ri-.006,w-.018),(ri-.022,.02),(ri-.022,-.02),(ri-.006,-w+.018),(ri+.012,-w+.01),(ri+.012,-w),(ri-.022,-w),(ri-.04,0),(ri-.022,w)],c,rimm,par)
+    for s in (1,-1): lathe(pre+'_Rim_Stripe',[(ri+.004,s*(w+.0015)),(ri-.006,s*(w+.0015))],c,redm,par,closed=False)
+    cyl(pre+'_Hub',c+V((0,-.075,0)),c+V((0,.075,0)),.048,rimm,par)
+    cyl(pre+'_Axle',c+V((0,-.125,0)),c+V((0,.125,0)),.018,alu,par,seg=12)
+    for sg in (1,-1):
+        lathe(pre+'_Sidewall_Band',[(R-.052,sg*(hw*.93)),(R-.062,sg*(hw*.90))],c,wallm,par,closed=False)
+    for i in range(28):
+        a=2*pi*i/28; q=c+V(((ri-.004)*math.cos(a),0,(ri-.004)*math.sin(a)))
+        for sg in (1,-1): cyl(pre+'_Rim_Bolt',q+V((0,sg*w,0)),q+V((0,sg*(w+.005),0)),.0032,alu,par,seg=6)
+    cyl(pre+'_Valve',c+V((0,.01,-(ri-.022))),c+V((0,.03,-(ri-.05))),.004,alu,par,seg=6)
+    for i in range(7):
+        a=2*pi*i/7
+        for off in (-.17,.17):
+            p=lambda r,aa: c+V((r*math.cos(aa),0,r*math.sin(aa)))
+            tube(pre+'_Spoke',[p(.042,a+off*.2),p(.10,a+off*.35),p(ri-.028,a+off)],[.012,.007,.008],rimm,par,seg=4,flat=2.2)
+    for y in disc_ys:
+        lathe(pre+'_Disc',[(disc_r,y+.003),(disc_r-.033,y+.003),(disc_r-.033,y-.003),(disc_r,y-.003)],c,steel,par,seg=64)
+        for i in range(10):
+            a=2*pi*i/10
+            q=c+V(((disc_r-.033)*math.cos(a),y,(disc_r-.033)*math.sin(a)))
+            tube(pre+'_Disc_Carrier',[c+V((.035*math.cos(a-.4),y,.035*math.sin(a-.4))),q],.007,gold,par,seg=6)
+            cyl(pre+'_Bobbin',q+V((0,-.006,0)),q+V((0,.006,0)),.008,alu,par,seg=10)
+        for i in range(48):
+            a=2*pi*i/48; r=disc_r-(.012 if i%2 else .022)
+            for s in (1,-1):
+                q=c+V((r*math.cos(a),y+s*.0031,r*math.sin(a)))
+                cyl(pre+'_Drill',q,q+V((0,s*.0004,0)),.0035,blk,par,seg=8)
+wheel('Front',FA,.298,.062,fwheel,[.078,-.078],.168)
+wheel('Rear',RA,.309,.092,rwheel,[-.104],.116)
+# ---------- front end ----------
+for s in (1,-1):
+    y=V((0,s*.108,0))
+    cyl('Fork_Lower',FA+y-up*.02,FA+y+up*.25,.028,dark,fsus)
+    cyl('Fork_Stanchion',FA+y+up*.23,FA+y+up*.46,.021,alu,fsus)
+    cyl('Fork_Upper',FA+y+up*.37,FA+y+up*.69,.031,gold,steer)
+    cyl('Fork_Cap',FA+y+up*.69,FA+y+up*.71,.022,redm,steer,seg=8)
+    box('Fork_Foot',FA+y,(.065,.045,.07),dark,fsus)
+    box('Brake_Caliper',FA+V((-.148,s*.08,.058)),(.055,.055,.13),gold,fsus,Matrix.Rotation(-.35,4,'Y'),.018)
+    tube('Brake_Hose',[head+V((0,s*.08,.02)),FA+up*.45+V((-.05,s*.13,0)),FA+V((-.14,s*.11,.12))],.005,blk,steer)
+for h in (.47,.65):
+    box('Triple_Clamp',FA+up*h,(.09,.28,.035),dark,steer,Matrix.Rotation(-rake,4,'Y'))
+
+# handlebar and cockpit
+for sg,side,par,lv in ((1,'L',steer,lev_L),(-1,'R',thr,lev_R)):
+    tube('Handlebar_'+side,[(.40,0,.965),(.385,sg*.07,.97),(.34,sg*.13,.992),(.316,sg*.21,.984)],.014,dark,steer)
+    cyl('Bar_Stub_'+side,(.316,sg*.20,.983),(.316,sg*.25,.982),.015,dark,steer)
+    cyl('Grip_'+side,(.316,sg*.22,.982),(.316,sg*.325,.982),.021,rubber,par)
+    for k in range(7): cyl('Grip_Ring',(.316,sg*(.232+k*.013),.982),(.316,sg*(.236+k*.013),.982),.0222,blk,par,seg=20)
+    cyl('Bar_End_'+side,(.316,sg*.325,.982),(.316,sg*.352,.982),.019,alu,par)
+    box('Switch_Pod_'+side,(.322,sg*.192,.982),(.05,.036,.055),blk,steer,None,.008)
+    cyl('Start_Button',(.296,sg*.192,.992),(.288,sg*.192,.992),.007,redm if sg<0 else alu,steer,seg=10)
+    cyl('Perch',(.34,sg*.175,.985),(.40,sg*.17,.985),.012,dark,steer,seg=10)
+    tube('Lever_'+side,[(.40,sg*.17,.985),(.405,sg*.215,.982),(.372,sg*.325,.976)],[.01,.008,.006],alu,lv)
+    cyl('Reservoir',(.39,sg*.14,1.0),(.39,sg*.14,1.035),.022,screen,steer); cyl('Reservoir_Cap',(.39,sg*.14,1.035),(.39,sg*.14,1.046),.025,blk,steer,seg=12)
+    tube('Mirror_Stalk_'+side,[(.37,sg*.165,.99),(.41,sg*.25,1.08),(.40,sg*.33,1.12)],.007,blk,steer)
+    box('Mirror_'+side,(.40,sg*.365,1.13),(.038,.105,.052),carb,steer,None,.022)
+    box('Mirror_Glass_'+side,(.379,sg*.365,1.13),(.004,.09,.04),steel,steer,None,.002)
+    tube('Cable',[(.385,sg*.17,.975),(.50,sg*.13,.93),(.47,sg*.09,.80),(.40,sg*.08,.74)],.0045,blk,steer,seg=8)
+for y in (-.055,.055):
+    cyl('Bar_Riser',(.425,y,.915),(.40,y,.965),.018,alu,steer); box('Riser_Cap',(.40,y,.982),(.045,.032,.018),alu,steer,None,.006)
+box('TFT_Dash',(.462,0,.995),(.024,.14,.075),blk,steer,Matrix.Rotation(-.55,4,'Y'),.008)
+box('TFT_Screen',(.450,0,.999),(.003,.118,.055),mat('Dash_Display',(.05,.16,.22),rough=.08,emit=(.02,.22,.3)),steer,Matrix.Rotation(-.55,4,'Y'),.001)
+# headlight: bucket, reflector, glass, DRL ring
+HL=V((.575,0,.885))
+cyl('Lamp_Bucket',HL+V((-.085,0,0)),HL,.062,red_paint,steer,r2=.105,seg=48)
+def ring(name,x,r,t,m):
+    tube(name,[HL+V((x,r*math.cos(a),r*math.sin(a))) for a in np.linspace(0,2*pi,25)],t,m,steer,seg=8)
+cyl('Reflector',HL+V((-.004,0,0)),HL+V((.002,0,0)),.097,alu,steer,seg=48)
+cyl('Projector',HL,HL+V((.018,0,0)),.038,blk,steer,seg=32); cyl('Projector_Lens',HL+V((.018,0,0)),HL+V((.028,0,0)),.028,lensw,steer,r2=.018,seg=32)
+ring('DRL',.008,.079,.0065,lensw); ring('Bezel',.006,.104,.009,dark)
+bm=bmesh.new(); bmesh.ops.create_icosphere(bm,subdivisions=4,radius=1)
+bmesh.ops.delete(bm,geom=[f for f in bm.faces if f.calc_center_median().x<.05],context='FACES')
+bmesh.ops.transform(bm,matrix=Matrix.Translation(HL+V((.006,0,0)))@Matrix.Diagonal((.038,.102,.102,1)),verts=bm.verts)
+obj('Lamp_Glass',bm,screen,steer)
+for sg in (1,-1):
+    box('Lamp_Bracket',(.52,sg*.108,.875),(.05,.012,.05),dark,steer,None,.004)
+    tube('Indicator_Stalk',[(.50,sg*.11,.845),(.51,sg*.17,.84)],.009,blk,steer)
+    box('Indicator',(.512,sg*.197,.84),(.05,.052,.024),mat('Amber',(.95,.45,.03),rough=.12,coat=1,emit=(.25,.09,0)),steer,None,.01)
+# L-twin cylinders with cooling fins
+for nm,a,c in (('Front_Cyl',V((.03,0,.43)),V((.21,0,.52))),('Rear_Cyl',V((-.08,0,.47)),V((-.15,0,.64)))):
+    d_=(c-a).normalized(); R=d_.to_track_quat('Z','Y').to_matrix().to_4x4()
+    cyl(nm,a,c,.07,engblk,body,seg=24)
+    for k in range(11): box(nm+'_Fin',a.lerp(c,.08+k*.083),(.165,.235-.003*k,.0055),cast,body,R,.0015)
+    box(nm+'_Head',c+d_*.02,(.155,.215,.055),engblk,body,R,.016)
+    box(nm+'_Cam_Cover',c+d_*.06,(.12,.18,.035),wheelm,body,R,.014)
+    for sg in (1,-1):
+        for dx in (-.045,.045):
+            q=c+d_*.02+R.to_3x3()@V((dx,sg*.108,0)); cyl('Head_Bolt',q,q+V((0,sg*.008,0)),.007,brushed,body,seg=6)
+# clutch and alternator covers
+for sg,r in ((-1,.105),(1,.085)):
+    c=V((-.08,0,.405))
+    def at(y): return c+V((0,sg*y,0))
+    cyl('Case_Cover',at(.10),at(.158),r,engblk,body,seg=56); cyl('Cover_Ring',at(.155),at(.168),r*.80,brushed,body,seg=56)
+    cyl('Cover_Core',at(.160),at(.174),r*.64,wheelm,body,seg=56); cyl('Cover_Cap',at(.172),at(.184),r*.24,goldm,body,seg=6)
+    for k in range(8):
+        a=2*pi*k/8; q=c+V((r*.9*math.cos(a),sg*.158,r*.9*math.sin(a))); cyl('Case_Bolt',q,q+V((0,sg*.008,0)),.0065,brushed,body,seg=6)
+        tube('Case_Rib',[c+V((r*f*math.cos(a+.39),sg*.176,r*f*math.sin(a+.39))) for f in (.3,.6)],.0045,cast,body,seg=6)
+# exhaust hardware, placed along each muffler's own axis
+for i in (38,39):
+    w=conv(P[i][1]); mid=w.mean(0); _,_,vt=np.linalg.svd(w-mid); ax=vt[0]*(1 if vt[0][0]<0 else -1)
+    t=(w-mid)@ax; rad_=np.linalg.norm((w-mid)-np.outer(t,ax),axis=1).max()
+    m_,A_=V(mid),V(ax); lo_,hi_=float(t.min()),float(t.max())
+    for f in (.14,.78):
+        q=m_+A_*(lo_+(hi_-lo_)*f); cyl('Muffler_Band',q,q+A_*.022,rad_*1.02,dark,body,seg=40)
+    q=m_+A_*(hi_-.005); cyl('End_Cap',q,q+A_*.035,rad_*.80,carb,body,r2=rad_*.62,seg=40)
+    cyl('End_Bore',q+A_*.02,q+A_*.037,rad_*.36,blk,body,seg=24)
+for x,z in ((-.71,.315),):
+    for sg in (1,-1):
+        box('Axle_Block',(x,sg*.128,z),(.085,.022,.055),alu,swing,None,.008); cyl('Axle_Nut',(x,sg*.138,z),(x,sg*.16,z),.022,goldm,swing,seg=6)
+def sprocket(name,c,r,n,m,par):
+    bm=bmesh.new()
+    pts=[((r+(.007 if i%2 else -.004))*math.cos(pi*i/n),(r+(.007 if i%2 else -.004))*math.sin(pi*i/n)) for i in range(2*n)]
+    a=[bm.verts.new((c.x+x,c.y-.004,c.z+z)) for x,z in pts]; b=[bm.verts.new((c.x+x,c.y+.004,c.z+z)) for x,z in pts]
+    for i in range(2*n): j=(i+1)%(2*n); bm.faces.new((a[i],a[j],b[j],b[i]))
+    bm.faces.new(a); bm.faces.new(b[::-1]); bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
+    obj(name,bm,m,par,False)
+    for i in range(6):
+        an=pi*i/3; q=c+V((r*.55*math.cos(an),.002,r*.55*math.sin(an)))
+        cyl(name+'_Hole',q,q+V((0,.004,0)),r*.16,blk,par,seg=12)
+sprocket('RSprocket',V((RA.x,.090,RA.z)),.122,42,brushed,rwheel)
 # ---------- drivetrain ----------
 CY=.090
 FS=V((-.06,CY,.40)); r1,r2=.045,.122
 fsp=empty('Front_Sprocket',FS,root)
+sprocket('FSprocket',FS,.045,15,steel,fsp)
 # chain path (x,z)
 A=np.array([RA.x,RA.z]); B=np.array([FS.x,FS.z]); dv=B-A; L=np.linalg.norm(dv); th=math.atan2(dv[1],dv[0])
 be=math.acos((r2-r1)/L)
@@ -605,6 +752,16 @@ bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
 skin(obj('Helmet_Spoiler',bm,helmK,smooth=False),'Head')
 for s in (1,-1):
     rider_part(cyl('Visor_Pivot',HC+V((-.022,s*.122,.015)),HC+V((-.022,s*.140,.015)),.023,alu),'Head')
+
+
+def stripe_col(c):
+    n=len(c); out=np.tile([150.,6,18],(n,1)); y=np.abs(c[:,1])
+    out[(y>.012)&(y<.040)]=(236,236,232); out[(y>.047)&(y<.058)]=(14,14,16); return out
+for nm_ in ('Ducati_005','Ducati_009','Ducati_065'):
+    o=bpy.data.objects.get(nm_)
+    if o:
+        bake(o,stripe_col,'Stripes_'+nm_,1024,.22,1,flakeN)
+        o.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Metallic'].default_value=.45
 
 # ---------- animation ----------
 rest={b.name:b.matrix_local.copy() for b in ad.bones}

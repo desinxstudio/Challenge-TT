@@ -12,7 +12,7 @@ RUN THE VIEWER (needs internet for three.js)
 REBUILD THE MODEL
   pip install -r src/requirements.txt
   python src/build_monster.py
-  (takes several minutes and overwrites the GLB)
+  (takes several minutes and overwrites the GLB; version 2 overhaul)
 
 MODEL NOTES
   Clips: Ride, Corner_Left, Corner_Right, Controls_Demo
